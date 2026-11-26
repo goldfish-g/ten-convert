@@ -1,0 +1,60 @@
+# ten-convert
+
+Converts TombEngine games of any version to play in the browser build of TombEngine
+(one engine version, see `TombEngine/Tools/WebGL`). It runs in the browser, in a
+worker, and in Node for testing against every TEN game on TRCustoms.
+
+Written in TypeScript without syntax that needs compiling (Node runs it as it is).
+
+## Shaders
+
+Games ship the HLSL shaders of the TombEngine version they were made with. The web
+engine's shaders read different constant buffers and inputs, so a game's own can't be
+compiled for it. `src/shaders/port.ts` ports them instead:
+
+- files TombEngine shipped (whitespace and comments aside) stay out: the engine's own
+  shaders are used;
+- files a builder edited are compared with the stock version they were made from, the
+  closest of every version TombEngine had of that file under any of its names, and
+  the edits are made again in the engine's version of the file, token by token: where
+  the edited tokens and their neighbours are unchanged there, else where they occur
+  once with a few tokens around them;
+- an edit the engine's file already has is left as it is; an edit whose code
+  TombEngine has rewritten since is reported as lost, and the engine's code stays;
+- files of no shader TombEngine has (stray copies, other tools' shaders) are unused.
+
+The ported files, with the engine's others, are then compiled into the manifest the web
+engine loads (`Shaders/WebGL.tenshaders`) by `src/shaders/compile.ts`, which does in the
+browser what the engine's build does with `TombEngine/Tools/WebGL/compile_shaders.py`
+and DXC: the same rewrites, variants and manifest. Its compiler is `tenshaderc`
+(`tools/shaderc`): glslang's HLSL front end, legalized by SPIRV-Tools as DXC does, and
+SPIRV-Cross, built for WebAssembly. glslang packs constant buffers as Direct3D does;
+tenshaderc lays them out again by std140, as GLSL ES needs, and reports both layouts.
+For TombEngine's shaders the manifest's constant buffers, textures and inputs are those
+of DXC's, line for line. A ported file that doesn't compile is left out (the engine's
+file is used) and reported. Games without edits get no manifest: the engine's own
+shaders do.
+
+`src/shaders/index.ts` (`buildGameShaders`) does both.
+
+`data/shader-history.json.gz` (280 KB) holds what porting needs: each shader file of the
+engine, with every version of every name it had on any branch, and a hash of every
+shader file TombEngine ever shipped.
+
+## Building
+
+    tools/make-shader-pack.sh                 data/shader-history.json.gz, from TombEngine
+    tools/shaderc/fetch-sources.sh <dir>      glslang, SPIRV-Tools, SPIRV-Cross, pinned
+    tools/shaderc/build.sh <dir>/glslang <dir>/SPIRV-Cross <out>
+                                              tenshaderc.mjs and .wasm (Emscripten, in the
+                                              image of TombEngine/Tools/WebGL/Dockerfile)
+
+## Tests
+
+    node test/port-shaders.ts <game shader folders> <engine shader folder> <out> [game ...]
+    node test/compile-shaders.ts <tenshaderc.mjs> <shader folder> <out manifest>
+    node test/build-shaders.ts <tenshaderc.mjs> <game shader folders> <out> [game ...]
+
+port the shader folder of each game (one folder per game) and report each file and
+edit; compile a folder; build each game's shaders and check their interface is the
+engine's.
