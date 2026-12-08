@@ -6,6 +6,23 @@ worker, and in Node for testing against every TEN game on TRCustoms.
 
 Written in TypeScript without syntax that needs compiling (Node runs it as it is).
 
+## Games
+
+`src/game.ts` (`convertGame`) takes a game's archive as the page's archive reader lists
+it, files read only when asked (games reach two gigabytes), and gives the package:
+
+- the game's root is the folder holding `Scripts/Gameflow.lua`;
+- what only the Windows build or the editor uses is left out (`Bin/`, `Logs/`, exe, dll,
+  pdb, compiled shaders), and archives inside the game, which are reported;
+- the levels the game flow names must be of TombEngine 2.0, the format the web engine
+  reads; levels of older versions make the game unplayable for now (their migration is
+  to come), levels the game flow doesn't name stay in the package unchecked;
+- the game's shader sources are ported and compiled (below) into
+  `Shaders/WebGL.tenshaders`, or left out when they are stock;
+- every other file goes into the package as it is, read from the archive when stored.
+
+Of the 88 TEN games on TRCustoms, the 13 made with TombEngine 2.0 convert.
+
 ## Shaders
 
 Games ship the HLSL shaders of the TombEngine version they were made with. The web
@@ -54,7 +71,11 @@ shader file TombEngine ever shipped.
     node test/port-shaders.ts <game shader folders> <engine shader folder> <out> [game ...]
     node test/compile-shaders.ts <tenshaderc.mjs> <shader folder> <out manifest>
     node test/build-shaders.ts <tenshaderc.mjs> <game shader folders> <out> [game ...]
+    node test/convert-game.ts <tenshaderc.mjs> <archive.zip> [out]
+    node test/convert-corpus.ts <tenshaderc.mjs> <corpus folder> [level id ...]
 
 port the shader folder of each game (one folder per game) and report each file and
 edit; compile a folder; build each game's shaders and check their interface is the
-engine's.
+engine's; convert a game's archive, writing it as a game of the test platform
+(`ten-web`, `<out>/Engine` and `<out>/web-files.json`); convert every archive of a
+folder, reporting one line a game.

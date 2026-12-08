@@ -30,11 +30,15 @@ function tryCompile(compiler: ShaderCompiler, sources: Map<string, string>): str
 	}
 }
 
-// game: the files of the game's shader folder, by name.
-export async function buildGameShaders(pack: ShaderPack, compiler: ShaderCompiler, game: Map<string, string>): Promise<GameShaders> {
+// game: the files of the game's shader folder, by name. The compiler is loaded only when
+// the game has edits to compile.
+export async function buildGameShaders(pack: ShaderPack, loadCompiler: () => Promise<ShaderCompiler>,
+	game: Map<string, string>): Promise<GameShaders> {
 	const ported = await portShaders(pack, game);
 	if (ported.files.size === 0)
 		return { manifest: null, reports: ported.reports };
+
+	const compiler = await loadCompiler();
 
 	const withPorted = (files: Iterable<string>) => {
 		const sources = engineShaders(pack);

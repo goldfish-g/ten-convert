@@ -41,7 +41,7 @@ for (const game of readdirSync(corpus).sort()) {
 		files.set(file, readFileSync(join(corpus, game, file), 'latin1'));
 
 	const started = performance.now();
-	const result = await buildGameShaders(pack, compiler, files);
+	const result = await buildGameShaders(pack, async () => compiler, files);
 	const time = Math.round(performance.now() - started);
 	if (result.manifest === null)
 		continue;
