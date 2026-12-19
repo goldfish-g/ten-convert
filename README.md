@@ -47,8 +47,8 @@ needs it. Both give the same: browsers encode at a bitrate (no more than most of
 source's), x264 at a quality. One core of WebAssembly encodes some 20 frames of 720p a
 second (x264 has no assembly there), the browser's codecs many times that.
 
-Of the 116 videos of the 88 TEN games on TRCustoms, 27 are kept, 1 rewritten as MP4 and
-88 encoded again.
+Of the 116 videos of the 88 TEN games on TRCustoms, 32 are kept, 1 rewritten as MP4 and
+83 encoded again.
 
 ## Shaders
 
