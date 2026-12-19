@@ -4,7 +4,8 @@ Converts TombEngine games of any version to play in the browser build of TombEng
 (one engine version, see `TombEngine/Tools/WebGL`). It runs in the browser, in a
 worker, and in Node for testing against every TEN game on TRCustoms.
 
-Written in TypeScript without syntax that needs compiling (Node runs it as it is).
+Written in TypeScript without syntax that needs compiling (Node runs it as it is). Its one
+dependency is mediabunny (`npm install`), which reads and writes MP4 and Matroska.
 
 ## Games
 
@@ -19,9 +20,35 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
   to come), levels the game flow doesn't name stay in the package unchecked;
 - the game's shader sources are ported and compiled (below) into
   `Shaders/WebGL.tenshaders`, or left out when they are stock;
+- videos are made playable in every browser (below), when the package file is read;
 - every other file goes into the package as it is, read from the archive when stored.
 
 Of the 88 TEN games on TRCustoms, the 13 made with TombEngine 2.0 convert.
+
+## Videos
+
+Games ship videos of 1080p, 1440p, even 8K, some in HEVC, which most browsers can't
+play, some in Matroska, which Safari can't. `src/video/index.ts` makes them H.264 in MP4
+of at most 1280x720 (or 720x1280), the sound copied as it is (AAC or MP3; other sound
+leaves the video as it is, reported):
+
+- H.264 that is stored at that size or smaller, in MP4, is kept as it is; pixels that
+  aren't square stay so, as players stretch them;
+- the same in another container is written again as MP4 without decoding it;
+- any other video is decoded, scaled to fit (square pixels) and encoded again.
+
+Converted videos are named `.mp4`; the web engine finds `Intro.mkv` as `Intro.mp4`.
+
+The browser's own codecs (WebCodecs) convert where they can: phones encode in hardware.
+Where they can't (Firefox for Android has no WebCodecs; many browsers decode no HEVC;
+some hardware takes no 8K) or fail, `tenvideo` (`tools/video`) does it in WebAssembly:
+FFmpeg's H.264 and HEVC decoders and scaler, and x264, fetched only for a video that
+needs it. Both give the same: browsers encode at a bitrate (no more than most of the
+source's), x264 at a quality. One core of WebAssembly encodes some 20 frames of 720p a
+second (x264 has no assembly there), the browser's codecs many times that.
+
+Of the 116 videos of the 88 TEN games on TRCustoms, 27 are kept, 1 rewritten as MP4 and
+88 encoded again.
 
 ## Shaders
 
@@ -65,17 +92,27 @@ shader file TombEngine ever shipped.
     tools/shaderc/build.sh <dir>/glslang <dir>/SPIRV-Cross <out>
                                               tenshaderc.mjs and .wasm (Emscripten, in the
                                               image of TombEngine/Tools/WebGL/Dockerfile)
+    tools/video/fetch-sources.sh <dir>        FFmpeg 8.0.3 and x264, pinned
+    tools/video/build.sh <dir>/FFmpeg <dir>/x264 <out>
+                                              tenvideo.mjs and .wasm (3.8 MB), likewise
 
 ## Tests
 
     node test/port-shaders.ts <game shader folders> <engine shader folder> <out> [game ...]
     node test/compile-shaders.ts <tenshaderc.mjs> <shader folder> <out manifest>
     node test/build-shaders.ts <tenshaderc.mjs> <game shader folders> <out> [game ...]
-    node test/convert-game.ts <tenshaderc.mjs> <archive.zip> [out]
+    node test/convert-video.ts <tenvideo.mjs> <video or archive.zip ...> [--plan] [--out <folder>]
+    node test/convert-game.ts <tenshaderc.mjs> <tenvideo.mjs> <archive.zip> [out]
     node test/convert-corpus.ts <tenshaderc.mjs> <corpus folder> [level id ...]
 
 port the shader folder of each game (one folder per game) and report each file and
 edit; compile a folder; build each game's shaders and check their interface is the
-engine's; convert a game's archive, writing it as a game of the test platform
-(`ten-web`, `<out>/Engine` and `<out>/web-files.json`); convert every archive of a
-folder, reporting one line a game.
+engine's; convert videos, or say what each needs, reporting speed and size; convert a
+game's archive, writing it as a game of the test platform (`ten-web`, `<out>/Engine`
+and `<out>/web-files.json`); convert every archive of a folder, reporting one line a
+game.
+
+Node has no WebCodecs, so videos convert there in WebAssembly only. For the browser's
+codecs, `test/browser/serve.ts` serves this folder to a browser (TypeScript stripped
+of its types) and `test/browser/convert-video.html?video=<url>&...` converts videos
+there and checks the browser plays each result (`&webcodecs=0`: WebAssembly only).

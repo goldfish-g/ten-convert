@@ -1,8 +1,9 @@
 // Converts a game's archive as the page would, and writes the package as a game of the
 // test platform (ten-web): <out>/Engine/... and <out>/web-files.json. Without <out> it
-// only reports.
+// only reports. Videos are converted as they are written, in WebAssembly (Node has no
+// WebCodecs).
 //
-//   node test/convert-game.ts <tenshaderc.mjs> <archive.zip> [out]
+//   node test/convert-game.ts <tenshaderc.mjs> <tenvideo.mjs> <archive.zip> [out]
 
 import { createWriteStream, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -10,13 +11,23 @@ import { pipeline } from 'node:stream/promises';
 import { dirname, join, resolve } from 'node:path';
 import { convertGame, UnplayableGameError } from '../src/game.ts';
 import { loadShaderPack, ShaderCompiler, type TenShaderc } from '../src/shaders/index.ts';
+import type { TenVideoModule } from '../src/video/tenvideo.ts';
 import { readZip } from './zip.ts';
 
-const [modulePath, archive, out] = process.argv.slice(2);
+const [modulePath, videoModulePath, archive, out] = process.argv.slice(2);
+let videoModule: Promise<TenVideoModule> | null = null;
+const shown = new Map<string, number>();
 const options = {
 	shaderPack: () => loadShaderPack(readFileSync(new URL('../data/shader-history.json.gz', import.meta.url))),
 	shaderCompiler: async () => new ShaderCompiler(await ((await import(resolve(modulePath))).default as () => Promise<TenShaderc>)()),
+	tenVideo: () => (videoModule ??= (async () => (await import(resolve(videoModulePath))).default())()),
 	onStep: (label: string) => console.log(`  ${label}`),
+	onVideoProgress: (path: string, fraction: number) => {
+		if (fraction - (shown.get(path) ?? 0) >= 0.25) {
+			shown.set(path, fraction);
+			console.log(`  ${path}: ${Math.round(fraction * 100)}%`);
+		}
+	},
 };
 
 const started = performance.now();
@@ -33,12 +44,16 @@ try {
 
 	if (out) {
 		rmSync(out, { recursive: true, force: true });
+		const written = [];
 		for (const file of game.files) {
 			const path = join(out, 'Engine', file.path);
 			mkdirSync(dirname(path), { recursive: true });
-			await pipeline(Readable.fromWeb((await file.read()).stream() as never), createWriteStream(path));
+			const blob = await file.read();
+			await pipeline(Readable.fromWeb(blob.stream() as never), createWriteStream(path));
+			// Converted videos know their size once read.
+			written.push({ path: file.path, size: blob.size, video: file.video });
 		}
-		const manifest = { root: 'Engine', files: game.files.map(file => ({ path: file.path, size: file.size, video: file.video })) };
+		const manifest = { root: 'Engine', files: written };
 		writeFileSync(join(out, 'web-files.json'), JSON.stringify(manifest));
 		console.log(`Wrote ${out}`);
 	}

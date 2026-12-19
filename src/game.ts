@@ -5,6 +5,8 @@
 // most files go into the package unchanged.
 
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
+import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
+import type { TenVideoModule } from './video/tenvideo.ts';
 
 // A file of the archive, or of the package made from it.
 export interface GameFile {
@@ -17,13 +19,21 @@ export interface GameFile {
 export interface PackageFile extends GameFile {
 	// A video, which the page may stream instead of putting into the engine's files.
 	video: boolean;
+	// A video converted when read: until then, size is an estimate.
+	converted?: VideoPlan;
 }
 
 export interface ConvertOptions {
 	// Loaded only for games that edited their shaders.
 	shaderPack(): Promise<ShaderPack>;
 	shaderCompiler(): Promise<ShaderCompiler>;
+	// The video transcoder in WebAssembly, loaded only when a video needs it and the browser's
+	// codecs can't (or webCodecs is false).
+	tenVideo(): Promise<TenVideoModule>;
+	webCodecs?: boolean;
 	onStep?(label: string): void;
+	// Share of a video converted (0..1), as the package file is read.
+	onVideoProgress?(path: string, fraction: number): void;
 }
 
 export interface ConvertedGame {
@@ -103,6 +113,43 @@ function isNamed(named: Set<string>, path: string): boolean {
 
 const versionText = (version: [number, number, number]) => version.join('.');
 
+// The bitrate a converted video is estimated at until it is converted.
+const ESTIMATED_VIDEO_BITRATE = 2_500_000;
+
+// A video as the package holds it: kept, or converted to H.264 in MP4 when read, named .mp4
+// (the web engine finds "X.mkv" as "X.mp4"). Only the container's metadata is read here.
+async function packageVideo(file: GameFile, paths: Set<string>, options: ConvertOptions):
+	Promise<{ file: PackageFile; converted?: string; unplayable?: string }> {
+	const blob = await file.read();
+	const input = openVideo(blob);
+	let plan: VideoPlan;
+	try {
+		plan = await planVideo(input, blob.size);
+	} catch {
+		return { file: { ...file, video: true }, unplayable: `${file.path} (a format the converter can't read)` };
+	} finally {
+		input.dispose();
+	}
+	if (plan.action === 'keep')
+		return { file: { ...file, video: true } };
+	if (plan.action === 'unsupported')
+		return { file: { ...file, video: true }, unplayable: `${file.path} (${plan.reason})` };
+
+	// Named .mp4, unless the game has a file of that name already.
+	const mp4 = file.path.replace(/\.[^./]+$/, '.mp4');
+	const path = mp4.toLowerCase() !== file.path.toLowerCase() && paths.has(mp4.toLowerCase()) ? file.path : mp4;
+	const size = plan.action === 'remux' ? blob.size
+		: Math.min(blob.size, Math.round(plan.source.duration * ESTIMATED_VIDEO_BITRATE / 8));
+	let result: Promise<Blob> | null = null;
+	const read = () => result ??= (async () => (await convertVideo(await file.read(), plan, {
+		tenVideo: options.tenVideo,
+		webCodecs: options.webCodecs,
+		onProgress: fraction => options.onVideoProgress?.(path, fraction),
+	})).blob)();
+	const change = plan.action === 'remux' ? `${plan.reason}, now MP4` : `${plan.reason}, now H.264 ${plan.width}x${plan.height}`;
+	return { file: { path, size, video: true, converted: plan, read }, converted: `${file.path} (${change})` };
+}
+
 export async function convertGame(archive: GameFile[], options: ConvertOptions): Promise<ConvertedGame> {
 	const step = options.onStep ?? (() => {});
 	const notes: string[] = [];
@@ -177,9 +224,30 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	if (archives.length > 0)
 		notes.push(`Archives inside the game were left out: ${archives.join(', ')}.`);
 
+	step('Checking its videos');
+	const packageFiles: PackageFile[] = [];
+	const converted: string[] = [];
+	const unplayable: string[] = [];
+	const paths = new Set(kept.map(file => file.path.toLowerCase()));
+	for (const file of kept) {
+		if (!hasSuffix(file.path, VIDEO_SUFFIXES)) {
+			packageFiles.push({ ...file, video: false });
+			continue;
+		}
+		const video = await packageVideo(file, paths, options);
+		packageFiles.push(video.file);
+		if (video.converted)
+			converted.push(video.converted);
+		if (video.unplayable)
+			unplayable.push(video.unplayable);
+	}
+	if (converted.length > 0)
+		notes.push(`Videos made playable in every browser: ${converted.join(', ')}.`);
+	if (unplayable.length > 0)
+		notes.push(`Videos browsers may not play were kept as they are: ${unplayable.join(', ')}.`);
+
 	step('Porting its shaders');
 	let shaders: FileReport[] = [];
-	const packageFiles: PackageFile[] = kept.map(file => ({ ...file, video: hasSuffix(file.path, VIDEO_SUFFIXES) }));
 	if (shaderSources.size > 0) {
 		const sources = new Map<string, string>();
 		for (const [name, file] of shaderSources)

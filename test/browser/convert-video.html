@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ten-convert: videos</title>
+<!-- Converts the videos named by ?video=<url>&video=<url>... as the converter does, and
+     reports in the page, the console and window.results. &webcodecs=0 leaves the browser's
+     codecs out (WebAssembly only); &tenvideo=<url of tenvideo.mjs>. -->
+<script type="importmap">
+{ "imports": { "mediabunny": "/node_modules/mediabunny/dist/bundles/mediabunny.mjs" } }
+</script>
+<pre id="log"></pre>
+<script type="module">
+import { convertVideo, openVideo, planVideo } from '/src/video/index.ts';
+
+const params = new URLSearchParams(location.search);
+const webCodecs = params.get('webcodecs') !== '0';
+const tenVideoUrl = params.get('tenvideo') ?? '/tenvideo/tenvideo.mjs';
+let module = null;
+const tenVideo = () => module ??= import(tenVideoUrl).then(m => m.default());
+const log = text => {
+	document.getElementById('log').textContent += text + '\n';
+	console.log(text);
+};
+
+window.results = [];
+log(`${navigator.userAgent}\nWebCodecs: ${typeof VideoEncoder !== 'undefined'}, using it: ${webCodecs}`);
+for (const url of params.getAll('video')) {
+	const result = { url };
+	try {
+		const step = text => params.get('verbose') === '1' && log(`  ${url}: ${text}`);
+		step('fetching');
+		const blob = await (await fetch(url)).blob();
+		step('planning');
+		const input = openVideo(blob);
+		const plan = await planVideo(input, blob.size);
+		input.dispose();
+		Object.assign(result, { action: plan.action, reason: plan.reason, source: plan.source, width: plan.width, height: plan.height, size: blob.size });
+		if (plan.action === 'remux' || plan.action === 'transcode') {
+			const started = performance.now();
+			step('converting');
+			let shown = 0;
+			const converted = await convertVideo(blob, plan, { tenVideo, webCodecs, onProgress: fraction => { if (fraction - shown >= 0.2) { shown = fraction; step(`${Math.round(fraction * 100)}%`); } } });
+			step('playing');
+			result.seconds = (performance.now() - started) / 1000;
+			result.by = converted.by;
+			result.browserFailure = converted.browserFailure;
+			result.outSize = converted.blob.size;
+			// &upload=1: send the result to the test server (serve.ts --uploads).
+			if (params.get('upload') === '1')
+				await fetch('/upload/' + url.split('/').pop().replace(/\.[^.]+$/, '.mp4'), { method: 'PUT', body: converted.blob });
+			if (params.get('hash') === '1') {
+				const bytes = new Uint8Array(await converted.blob.arrayBuffer());
+				result.sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+				result.head = [...bytes.slice(0, 48)].map(b => b.toString(16).padStart(2, '0')).join('');
+			}
+			result.fps = plan.source.duration * plan.source.frameRate / result.seconds;
+			// Plays back? Load it into a video element and read its size and duration.
+			const video = document.createElement('video');
+			video.muted = true;
+			// &flatten=1: play a copy in one piece rather than the Blob of parts.
+			const played = params.get('flatten') === '1' ? new Blob([await converted.blob.arrayBuffer()], { type: 'video/mp4' }) : converted.blob;
+			video.src = URL.createObjectURL(played);
+			await Promise.race([
+				new Promise((resolve, reject) => { video.onloadedmetadata = resolve; video.onerror = () => reject(new Error(`the browser can't play the result: ${video.error?.message}`)); }),
+				new Promise((_, reject) => setTimeout(() => reject(new Error(`no metadata after 30 s (readyState ${video.readyState}, networkState ${video.networkState})`)), 30000)),
+			]);
+			result.played = `${video.videoWidth}x${video.videoHeight} ${video.duration.toFixed(2)} s`;
+		}
+	} catch (error) {
+		result.error = String(error);
+	}
+	window.results.push(result);
+	log(JSON.stringify(result));
+}
+window.done = true;
+log('done');
+</script>

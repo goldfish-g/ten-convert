@@ -23,7 +23,7 @@ export interface ShaderPack {
 }
 
 export async function loadShaderPack(gzipped: Uint8Array): Promise<ShaderPack> {
-	const stream = new Blob([gzipped]).stream().pipeThrough(new DecompressionStream('gzip'));
+	const stream = new Blob([gzipped as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'));
 	const pack = JSON.parse(await new Response(stream).text()) as ShaderPack;
 	if (pack.format !== 1)
 		throw new Error(`Unsupported shader pack format ${pack.format}.`);

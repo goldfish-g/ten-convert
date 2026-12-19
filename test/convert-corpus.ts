@@ -1,6 +1,9 @@
 // Converts every archive of a corpus folder (<level id>.zip) without writing anything,
 // and reports one line a game.
 //
+// Videos are planned (the notes say what each needs) but not converted, as nothing reads
+// them.
+//
 //   node test/convert-corpus.ts <tenshaderc.mjs> <corpus folder> [level id ...]
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -15,6 +18,7 @@ let compiler: Promise<ShaderCompiler> | null = null;
 const options = {
 	shaderPack: () => (pack ??= loadShaderPack(readFileSync(new URL('../data/shader-history.json.gz', import.meta.url)))),
 	shaderCompiler: () => (compiler ??= (async () => new ShaderCompiler(await ((await import(resolve(modulePath))).default as () => Promise<TenShaderc>)()))()),
+	tenVideo: () => Promise.reject(new Error('Videos aren\'t converted here.')),
 };
 
 const counts = { playable: 0, unplayable: 0 };
