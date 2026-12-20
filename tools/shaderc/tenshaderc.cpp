@@ -15,6 +15,7 @@
 // tenweb_var_<semantic>, pixel outputs out_var_<semantic>.
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -264,6 +265,10 @@ static void NameBySemantic(Compiler& compiler, int stage)
             if (semantic.empty())
                 continue;
             std::transform(semantic.begin(), semantic.end(), semantic.begin(), ::toupper);
+            // A semantic without an index has index 0 in Direct3D: a pixel shader's TEXCOORD is
+            // a vertex shader's TEXCOORD0, so both stages get the same name.
+            if (prefix == "tenweb_var_" && !std::isdigit((unsigned char)semantic.back()))
+                semantic += "0";
             compiler.set_name(variable.id, prefix + semantic);
         }
     };
