@@ -1,9 +1,9 @@
 // Converts a game's archive as the page would, and writes the package as a game of the
 // test platform (ten-web): <out>/Engine/... and <out>/web-files.json. Without <out> it
 // only reports. Videos are converted as they are written, in WebAssembly (Node has no
-// WebCodecs).
+// WebCodecs). --no-videos leaves videos out (smoke tests of levels and scripts).
 //
-//   node test/convert-game.ts <tenshaderc.mjs> <tenvideo.mjs> <archive.zip> [out]
+//   node test/convert-game.ts [--no-videos] <tenshaderc.mjs> <tenvideo.mjs> <archive.zip> [out]
 
 import { createWriteStream, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -14,7 +14,9 @@ import { loadShaderPack, ShaderCompiler, type TenShaderc } from '../src/shaders/
 import type { TenVideoModule } from '../src/video/tenvideo.ts';
 import { readZip } from './zip.ts';
 
-const [modulePath, videoModulePath, archive, out] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const noVideos = args[0] === '--no-videos';
+const [modulePath, videoModulePath, archive, out] = noVideos ? args.slice(1) : args;
 let videoModule: Promise<TenVideoModule> | null = null;
 const shown = new Map<string, number>();
 const options = {
@@ -46,6 +48,8 @@ try {
 		rmSync(out, { recursive: true, force: true });
 		const written = [];
 		for (const file of game.files) {
+			if (noVideos && file.video)
+				continue;
 			const path = join(out, 'Engine', file.path);
 			mkdirSync(dirname(path), { recursive: true });
 			const blob = await file.read();

@@ -16,14 +16,35 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
 - what only the Windows build or the editor uses is left out (`Bin/`, `Logs/`, exe, dll,
   pdb, compiled shaders), and archives inside the game, which are reported;
 - the levels the game flow names must be of TombEngine 2.0, the format the web engine
-  reads; levels of older versions make the game unplayable for now (their migration is
-  to come), levels the game flow doesn't name stay in the package unchecked;
+  reads, or of 1.6 to 1.11, which are migrated (below) when the package file is read;
+  older ones make the game unplayable for now, levels the game flow doesn't name stay in
+  the package unchecked;
+- with migrated levels, `Scripts/Settings.lua` gets settings TombEngine added since the
+  game's version, set as that version played (`src/scripts.ts`);
 - the game's shader sources are ported and compiled (below) into
   `Shaders/WebGL.tenshaders`, or left out when they are stock;
 - videos are made playable in every browser (below), when the package file is read;
 - every other file goes into the package as it is, read from the archive when stored.
 
-Of the 88 TEN games on TRCustoms, the 13 made with TombEngine 2.0 convert.
+Of the 88 TEN games on TRCustoms, 70 convert: 13 made with TombEngine 2.0, 27 with 1.11,
+12 with 1.10, 10 with 1.9, 3 with 1.8 and 5 with 1.7.
+
+## Levels
+
+`src/level` rewrites a level of TombEngine 1.6 to 1.11 in the layout of 2.0, one version
+after the other (`from-1.8.ts` to `from-1.11.ts`), walking its blocks as each version's
+loader read them (`Specific/level.cpp` at that version's tag) and checking each walk ends
+where its block does. What a later version reads and an earlier one had no equivalent of
+is set as the earlier one played: keyframes become every frame as 1.11 blended them, no
+blending or root motion, motion curves that are straight lines, the material properties
+Tomb Editor 2.0 gives by default (glow at full strength), and so on (each file says what
+and why). The first block (textures, sounds) is copied as it is from 1.10 on.
+
+A level says the version of Tomb Editor that made it, which the engine's matches from
+1.8 on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, levels for 1.5 and earlier
+(one zlib block, other sections), some of which say 1.6 or 1.7, aren't migrated yet. Of
+the corpus' levels for TombEngine 1.6 to 1.11, all but one, made with a test build of
+1.11, migrate.
 
 ## Videos
 
@@ -102,15 +123,20 @@ shader file TombEngine ever shipped.
     node test/compile-shaders.ts <tenshaderc.mjs> <shader folder> <out manifest>
     node test/build-shaders.ts <tenshaderc.mjs> <game shader folders> <out> [game ...]
     node test/convert-video.ts <tenvideo.mjs> <video or archive.zip ...> [--plan] [--out <folder>]
-    node test/convert-game.ts <tenshaderc.mjs> <tenvideo.mjs> <archive.zip> [out]
+    node test/convert-game.ts [--no-videos] <tenshaderc.mjs> <tenvideo.mjs> <archive.zip> [out]
     node test/convert-corpus.ts <tenshaderc.mjs> <corpus folder> [level id ...]
+    node test/migrate-level.ts <level.ten> [migrated.ten]
+    node test/migrate-corpus.ts <archive.zip ...>
+    node test/normal-check.ts <level.ten of 1.10>
 
 port the shader folder of each game (one folder per game) and report each file and
 edit; compile a folder; build each game's shaders and check their interface is the
 engine's; convert videos, or say what each needs, reporting speed and size; convert a
 game's archive, writing it as a game of the test platform (`ten-web`, `<out>/Engine`
 and `<out>/web-files.json`); convert every archive of a folder, reporting one line a
-game.
+game; migrate a level; migrate every level of archives the converter would
+migrate (a check of the layouts walked); check how Tomb Editor made the face normals of a
+1.10 level.
 
 Node has no WebCodecs, so videos convert there in WebAssembly only. For the browser's
 codecs, `test/browser/serve.ts` serves this folder to a browser (TypeScript stripped

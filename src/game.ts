@@ -4,6 +4,8 @@
 // lists them: games reach two gigabytes, which can't be held in a phone's memory, and
 // most files go into the package unchanged.
 
+import { canMigrate, LevelDataError, levelSupport, migrateLevel, type MigrationReport } from './level/index.ts';
+import { migratedSettings } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
 import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
 import type { TenVideoModule } from './video/tenvideo.ts';
@@ -21,6 +23,9 @@ export interface PackageFile extends GameFile {
 	video: boolean;
 	// A video converted when read: until then, size is an estimate.
 	converted?: VideoPlan;
+	// A level of this older TombEngine version, migrated to the web engine's when read: until
+	// then, size is an estimate.
+	migratedFrom?: string;
 }
 
 export interface ConvertOptions {
@@ -34,6 +39,8 @@ export interface ConvertOptions {
 	onStep?(label: string): void;
 	// Share of a video converted (0..1), as the package file is read.
 	onVideoProgress?(path: string, fraction: number): void;
+	// What migrating a level found, once it is read.
+	onLevelMigrated?(path: string, report: MigrationReport): void;
 }
 
 export interface ConvertedGame {
@@ -60,8 +67,8 @@ const LEVEL_SUFFIXES = ['.ten', '.trc'];
 const VIDEO_SUFFIXES = ['.mp4', '.mkv', '.avi', '.webm', '.wmv', '.mov', '.m4v', '.mpg', '.mpeg', '.ogv', '.flv'];
 
 // The level format the web engine reads: TombEngine 2.0.
-const ENGINE_LEVEL_MAJOR = 2;
-const ENGINE_LEVEL_MINOR = 0;
+// Migrated levels grow a little: their animations hold every frame.
+const MIGRATED_LEVEL_GROWTH = 1.05;
 
 const COMPILED_SHADERS = 'Shaders/WebGL.tenshaders';
 
@@ -150,6 +157,25 @@ async function packageVideo(file: GameFile, paths: Set<string>, options: Convert
 	return { file: { path, size, video: true, converted: plan, read }, converted: `${file.path} (${change})` };
 }
 
+// A level of an older TombEngine, migrated when read (once). One whose layout isn't the one
+// its version had (a few games were made with test builds) makes the game unplayable then.
+function packageMigratedLevel(file: GameFile, from: string, options: ConvertOptions): PackageFile {
+	let result: Promise<Blob> | null = null;
+	const read = () => result ??= (async () => {
+		let level;
+		try {
+			level = await migrateLevel(await file.read());
+		} catch (error) {
+			if (error instanceof LevelDataError)
+				throw new UnplayableGameError(`The level ${file.path} (TombEngine ${from}) isn't laid out as its version's levels are, so it can't be brought to this TombEngine (${error.message})`);
+			throw error;
+		}
+		options.onLevelMigrated?.(file.path, level.report);
+		return level.file;
+	})();
+	return { path: file.path, size: Math.round(file.size * MIGRATED_LEVEL_GROWTH), video: false, migratedFrom: from, read };
+}
+
 export async function convertGame(archive: GameFile[], options: ConvertOptions): Promise<ConvertedGame> {
 	const step = options.onStep ?? (() => {});
 	const notes: string[] = [];
@@ -177,9 +203,11 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	if (unused.length > 0)
 		notes.push(`Levels the game flow doesn't name were kept but not checked: ${unused.map(file => file.path).join(', ')}.`);
 
-	// Levels are read only by their header; a large game's are gigabytes.
+	// Levels are read only by their header; a large game's are gigabytes. Those of TombEngine
+	// 1.11 are migrated when read.
 	let newest: [number, number, number] | null = null;
 	const tooOld: string[] = [];
+	const toMigrate = new Map<string, string>();
 	for (const level of levels) {
 		const version = await levelVersion(level);
 		if (version === null) {
@@ -188,7 +216,12 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		}
 		if (newest === null || version[0] * 65536 + version[1] * 256 + version[2] > newest[0] * 65536 + newest[1] * 256 + newest[2])
 			newest = version;
-		if (version[0] !== ENGINE_LEVEL_MAJOR || version[1] !== ENGINE_LEVEL_MINOR)
+		const support = levelSupport(version);
+		if (support === 'migrate' && await canMigrate(await level.read()))
+			toMigrate.set(level.path, versionText(version));
+		else if (support === 'migrate')
+			tooOld.push(`${level.path} (TombEngine 1.5 or earlier, though it says ${versionText(version)})`);
+		else if (support === 'unsupported')
 			tooOld.push(`${level.path} (TombEngine ${versionText(version)})`);
 	}
 	if (tooOld.length > 0) {
@@ -223,6 +256,10 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	}
 	if (archives.length > 0)
 		notes.push(`Archives inside the game were left out: ${archives.join(', ')}.`);
+	if (toMigrate.size > 0) {
+		notes.push(`Levels made with an older TombEngine were brought to this one: ` +
+			[...toMigrate].map(([path, from]) => `${path} (${from})`).join(', ') + '.');
+	}
 
 	step('Checking its videos');
 	const packageFiles: PackageFile[] = [];
@@ -231,6 +268,11 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	const paths = new Set(kept.map(file => file.path.toLowerCase()));
 	for (const file of kept) {
 		if (!hasSuffix(file.path, VIDEO_SUFFIXES)) {
+			const from = toMigrate.get(file.path);
+			if (from !== undefined) {
+				packageFiles.push(packageMigratedLevel(file, from, options));
+				continue;
+			}
 			packageFiles.push({ ...file, video: false });
 			continue;
 		}
@@ -245,6 +287,19 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		notes.push(`Videos made playable in every browser: ${converted.join(', ')}.`);
 	if (unplayable.length > 0)
 		notes.push(`Videos browsers may not play were kept as they are: ${unplayable.join(', ')}.`);
+
+	// Settings added since, set as the game's TombEngine played (its newest level's), for a game
+	// whose levels were migrated.
+	if (toMigrate.size > 0) {
+		const index = packageFiles.findIndex(file => file.path.toLowerCase() === 'scripts/settings.lua');
+		const own = index >= 0 ? new Uint8Array(await (await packageFiles[index].read()).arrayBuffer()) : null;
+		const blob = new Blob([migratedSettings(own, newest!)]);
+		const file = { path: index >= 0 ? packageFiles[index].path : 'Scripts/Settings.lua', size: blob.size, video: false, read: async () => blob };
+		if (index >= 0)
+			packageFiles[index] = file;
+		else
+			packageFiles.push(file);
+	}
 
 	step('Porting its shaders');
 	let shaders: FileReport[] = [];
