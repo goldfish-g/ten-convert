@@ -19,8 +19,10 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
   reads, or of 1.6 to 1.11, which are migrated (below) when the package file is read;
   older ones make the game unplayable for now, levels the game flow doesn't name stay in
   the package unchecked;
-- with migrated levels, `Scripts/Settings.lua` gets settings TombEngine added since the
-  game's version, set as that version played (`src/scripts.ts`);
+- with migrated levels, the scripts' code gets 2.0's names for values TombEngine renamed
+  since the game's version without keeping the old names (`ObjID.CROSSHAIR` is
+  `ObjID.CROSSHAIR_GRAPHICS`), and `Scripts/Settings.lua` gets settings it added since,
+  set as that version played (`src/scripts.ts`);
 - the game's shader sources are ported and compiled (below) into
   `Shaders/WebGL.tenshaders`, or left out when they are stock;
 - videos are made playable in every browser (below), when the package file is read;

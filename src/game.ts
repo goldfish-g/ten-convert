@@ -5,7 +5,7 @@
 // most files go into the package unchanged.
 
 import { canMigrate, LevelDataError, levelSupport, migrateLevel, type MigrationReport } from './level/index.ts';
-import { migratedSettings } from './scripts.ts';
+import { migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
 import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
 import type { TenVideoModule } from './video/tenvideo.ts';
@@ -287,6 +287,24 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		notes.push(`Videos made playable in every browser: ${converted.join(', ')}.`);
 	if (unplayable.length > 0)
 		notes.push(`Videos browsers may not play were kept as they are: ${unplayable.join(', ')}.`);
+
+	// Names TombEngine renamed since, in the scripts of a game whose levels were migrated.
+	if (toMigrate.size > 0) {
+		const renamed: string[] = [];
+		for (let i = 0; i < packageFiles.length; i++) {
+			const file = packageFiles[i];
+			if (!/^scripts\/.*\.lua$/i.test(file.path))
+				continue;
+			const script = renamedNames(new Uint8Array(await (await file.read()).arrayBuffer()));
+			if (script === null)
+				continue;
+			const blob = new Blob([script]);
+			packageFiles[i] = { path: file.path, size: blob.size, video: false, read: async () => blob };
+			renamed.push(file.path);
+		}
+		if (renamed.length > 0)
+			notes.push(`Names TombEngine renamed since the game's version were given its own in: ${renamed.join(', ')}.`);
+	}
 
 	// Settings added since, set as the game's TombEngine played (its newest level's), for a game
 	// whose levels were migrated.
