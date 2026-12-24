@@ -267,6 +267,35 @@ function materialTypes(materials: Material[]): number[] {
 	return [MATERIAL_DEFAULT, ...[...used].filter(type => type > MATERIAL_DEFAULT && type < MATERIAL_TYPE_COUNT).sort()];
 }
 
+// Pathfinding zones: Tomb Editor 1.10 and earlier wrote five groups for each flip state
+// (skeleton, basic, water, human, flyer), 1.11 and later six, amphibious fourth, and the
+// engine reads them by position: in 2.0 an older level's human zones would be amphibious,
+// its flyer zones human, and flyers would have none. Before 1.11, crocodiles and big rats
+// were water creatures, in the water zone; 2.0's amphibious creatures also take only
+// overlaps Tomb Editor marked traversable for them, which older levels never marked (the bit
+// was unused). So the amphibious group is the water one, and every overlap is traversable:
+// those creatures go where they went (Pathfinding.cs, TombEngine.cs of Tomb Editor 1.10.1
+// and 1.11; Game/control/lot.cpp and box.cpp of 1.10.1 and 2.0.2).
+const ZONE_GROUPS_BEFORE_1_11 = 5;
+const ZONE_WATER = 2;
+const OVERLAP_AMPHIBIOUS_TRAVERSABLE = 0x4000;
+
+function migrateZones(r: ByteReader, w: ByteWriter, boxCount: number, overlapCount: number): void {
+	for (let i = 0; i < overlapCount; i++) {
+		w.int32(r.int32()); // Box.
+		w.int32(r.int32() | OVERLAP_AMPHIBIOUS_TRAVERSABLE);
+	}
+	r.skip(4);
+	w.int32(ZONE_GROUPS_BEFORE_1_11 + 1);
+	const groupSize = boxCount * 4;
+	for (let flip = 0; flip < 2; flip++) {
+		const groups = Array.from({ length: ZONE_GROUPS_BEFORE_1_11 }, () => r.slice(groupSize));
+		groups.splice(ZONE_WATER + 1, 0, groups[ZONE_WATER]);
+		for (const group of groups)
+			w.bytes(group);
+	}
+}
+
 // The second block: rooms, objects, sprites, boxes, mirrors, animated textures, materials.
 export function migrateGeometryBlock(data: Uint8Array, report: MigrationReport): { data: Uint8Array; materials: Material[] } {
 	const r = new ByteReader(data);
@@ -308,9 +337,17 @@ export function migrateGeometryBlock(data: Uint8Array, report: MigrationReport):
 	const boxCount = r.count(CUBE_COUNT_MAX);
 	r.skip(boxCount * 28);
 	const overlapCount = r.count(CUBE_COUNT_MAX);
+	const overlapStart = r.position;
 	r.skip(overlapCount * 8);
 	const zoneGroupCount = r.count(CUBE_COUNT_MAX);
 	r.skip(2 * zoneGroupCount * boxCount * 4);
+	if (zoneGroupCount === ZONE_GROUPS_BEFORE_1_11) {
+		r.position = overlapStart;
+		copy();
+		migrateZones(r, w, boxCount, overlapCount);
+		mark = r.position;
+		report.notes.push('Its pathfinding zones were given the amphibious zone TombEngine 1.11 added: their water zone, as crocodiles and big rats used before.');
+	}
 
 	const mirrorCount = r.count();
 	r.skip(mirrorCount * 23);
