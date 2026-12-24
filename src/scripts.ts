@@ -6,44 +6,67 @@
 // 2.0's names in the scripts' code. And settings added since do what they do by default:
 // those standing for things the game's version didn't have are set as it played, after the
 // game's own Settings.lua has given its settings (Scripts/Settings.lua of 2.0.2).
+// Games of 1.5 and earlier also get, first in Gameflow.lua, what their scripts called that
+// 2.0 has elsewhere (Flow.SetAnimations, Misc...).
 
-// Settings 2.0 added with defaults 1.11 played otherwise.
-const SINCE_1_11 = [
-	'settings.Animations.internalBlendDuration = 0 -- No blending between the player\'s animations.',
-	'settings.Graphics.flameHeatHaze = false',
-	'settings.UI.menuBackgroundBlur = 0',
+// Settings for what TombEngine brought in a version with defaults that play otherwise than
+// before it, set as games of earlier versions played: by the version that brought them.
+const SETTINGS_SINCE: { since: readonly number[], lines: string[] }[] = [
+	// The pickup notifier (67518589a, 2023-02-12).
+	{ since: [1, 0, 8], lines: ['settings.Hud.pickupNotifier = false'] },
+	// The target highlighter (ffeece371, 2023-05-27).
+	{ since: [1, 2], lines: ['settings.Hud.targetHighlighter = false'] },
+	// The vehicles' speedometer (0e3533023, 2023-12-10).
+	{ since: [1, 3], lines: ['settings.Hud.speedometer = false'] },
+	// The glow at firearms' muzzles.
+	{
+		since: [1, 9],
+		lines: [
+			'for _, weapon in ipairs({ "PISTOLS", "UZIS", "REVOLVER", "SHOTGUN", "HK", "CROSSBOW", "GRENADE_LAUNCHER", "HARPOON_GUN", "ROCKET_LAUNCHER" }) do',
+			'\tsettings.Weapons[TEN.Objects.WeaponType[weapon]].muzzleGlow = false',
+			'end',
+		],
+	},
+	// Lara stopped aiming at targets behind objects.
+	{ since: [1, 10], lines: ['settings.Gameplay.targetObjectOcclusion = false'] },
+	// 1.11's pathfinding (1.10's was breadth-first, without the penalty for creatures stuck on
+	// each other, nor the vertical smoothing and avoidance of swimmers and fliers), poison that
+	// kills (it left enemies at 1 hit point), and the interaction highlighter, which 2.0 can
+	// turn off (levels before 1.11 have no sprites for it).
+	{
+		since: [1, 11],
+		lines: [
+			'settings.Pathfinding.mode = TEN.Flow.PathfindingMode.BFS',
+			'settings.Pathfinding.collisionPenaltyThreshold = 0',
+			'settings.Pathfinding.verticalMovementSmoothing = false',
+			'settings.Pathfinding.verticalGeometryAvoidance = false',
+			'settings.Pathfinding.waterSurfaceAvoidance = false',
+			'settings.Gameplay.killPoisonedEnemies = false',
+			'settings.Hud.interactionHighlighter = false',
+		],
+	},
+	// 2.0's blending of the player's animations, flames' heat haze, the menus' blurred background.
+	{
+		since: [2, 0],
+		lines: [
+			'settings.Animations.internalBlendDuration = 0',
+			'settings.Graphics.flameHeatHaze = false',
+			'settings.UI.menuBackgroundBlur = 0',
+		],
+	},
 ];
 
-// Settings 1.11 added with defaults 1.10 played otherwise: its pathfinding (breadth-first,
-// without the penalty for creatures stuck on each other, nor the vertical smoothing and
-// avoidance of swimmers and fliers), and poison that left enemies at 1 hit point. And 1.11's
-// interaction highlighter, which 2.0 can turn off (levels before 1.11 have no sprites for it).
-const SINCE_1_10 = [
-	'settings.Pathfinding.mode = TEN.Flow.PathfindingMode.BFS',
-	'settings.Pathfinding.collisionPenaltyThreshold = 0',
-	'settings.Pathfinding.verticalMovementSmoothing = false',
-	'settings.Pathfinding.verticalGeometryAvoidance = false',
-	'settings.Pathfinding.waterSurfaceAvoidance = false',
-	'settings.Gameplay.killPoisonedEnemies = false',
-	'settings.Hud.interactionHighlighter = false',
-];
-
-// Settings 1.10 added with defaults 1.9 played otherwise: Lara aimed at targets whatever
-// objects stood between.
-const SINCE_1_9 = [
-	'settings.Gameplay.targetObjectOcclusion = false',
-];
-
-// Settings 1.9 added with defaults 1.8 played otherwise: no glow at firearms' muzzles.
-const SINCE_1_8 = [
-	'for _, weapon in ipairs({ "PISTOLS", "UZIS", "REVOLVER", "SHOTGUN", "HK", "CROSSBOW", "GRENADE_LAUNCHER", "HARPOON_GUN", "ROCKET_LAUNCHER" }) do',
-	'\tsettings.Weapons[TEN.Objects.WeaponType[weapon]].muzzleGlow = false',
-	'end',
-];
+// Whether a version is before another (missing numbers are 0).
+function before(version: readonly number[], than: readonly number[]): boolean {
+	for (let i = 0; i < Math.max(version.length, than.length); i++) {
+		if ((version[i] ?? 0) !== (than[i] ?? 0))
+			return (version[i] ?? 0) < (than[i] ?? 0);
+	}
+	return false;
+}
 
 function settingsBlock(version: readonly number[]): string {
-	const minor = version[0] === 1 ? version[1] : 99;
-	const lines = [...(minor <= 8 ? SINCE_1_8 : []), ...(minor <= 9 ? SINCE_1_9 : []), ...(minor <= 10 ? SINCE_1_10 : []), ...SINCE_1_11];
+	const lines = SETTINGS_SINCE.filter(part => before(version, part.since)).flatMap(part => part.lines);
 	return `
 
 -- Added when this game was converted for the browser: settings TombEngine ${version[0]}.${version[1]} had
@@ -72,7 +95,7 @@ function endOfCode(text: string): number {
 	return text.length;
 }
 
-// Settings.lua of a game of TombEngine 1.10 or 1.11 (null when it has none), for 2.0.
+// Settings.lua of a game of an older TombEngine (null when it has none), for 2.0.
 export function migratedSettings(script: Uint8Array | null, version: readonly number[]): Uint8Array<ArrayBuffer> {
 	const block = new TextEncoder().encode(settingsBlock(version));
 	if (script === null)
@@ -201,5 +224,107 @@ export function renamedNames(script: Uint8Array): Uint8Array<ArrayBuffer> | null
 		from = edit.at + edit.length;
 	}
 	out.set(script.subarray(from), to);
+	return out;
+}
+
+// What scripts of TombEngine 1.5 and earlier called that 2.0 has elsewhere or not at all, for
+// games of those versions, by the version that last had it (Scripting/Internal at each
+// release's commit). It goes first in Gameflow.lua, which 2.0 runs before Settings.lua and
+// level scripts, in the same Lua state; before a level script runs, 2.0 copies TEN's members
+// to globals (Misc too, which, being empty with a lookup, adds nothing else).
+const LEGACY_SCRIPTING: { upTo: readonly number[], lua: string }[] = [
+	{
+		// Flow.Animations and Flow.SetAnimations became settings.Animations (1.6, f4763bd4a), the
+		// fields keeping their names, but those a script left unset were off (the struct's
+		// zeroed default), pose was the AFK pose after 20 s (PLAYER_POSE_TIME), and
+		// monkeyAutoJump did nothing (the player's menu option decided).
+		upTo: [1, 5],
+		lua: `	if TEN.Flow.Animations == nil then
+		TEN.Flow.Animations = { new = function() return {} end }
+	end
+	if TEN.Flow.SetAnimations == nil then
+		TEN.Flow.SetAnimations = function(animations)
+			local settings = TEN.Flow.GetSettings()
+			for _, name in ipairs({ "crawlExtended", "crouchRoll", "crawlspaceSwandive", "overhangClimb", "slideExtended", "sprintJump", "ledgeJumps" }) do
+				settings.Animations[name] = animations[name] == true
+			end
+			settings.Animations.poseTimeout = animations.pose == true and 20 or 0
+			TEN.Flow.SetSettings(settings)
+		end
+	end
+`,
+	},
+	{
+		// Misc (up to 1.1): 1.2 moved its functions to Util, View, Sound, Input and Flow, some
+		// renamed since; CalculateDistance rounded to an integer.
+		upTo: [1, 1],
+		lua: `	if TEN.Misc == nil then
+		local renamed = {
+			CalculateDistance = function(a, b) return math.floor(a:Distance(b) + 0.5) end,
+			KeyIsHeld = TEN.Input.IsKeyHeld,
+			KeyIsHit = TEN.Input.IsKeyHit,
+			KeyPush = TEN.Input.PushKey,
+			KeyClear = TEN.Input.ClearKey,
+			PlayFlyBy = TEN.View.PlayFlyby,
+			FlipMap = TEN.Flow.FlipMap,
+		}
+		local modules = { TEN.Util, TEN.View, TEN.Sound, TEN.Input }
+		TEN.Misc = setmetatable({}, { __index = function(_, name)
+			if renamed[name] ~= nil then
+				return renamed[name]
+			end
+			for _, module in ipairs(modules) do
+				if module[name] ~= nil then
+					return module[name]
+				end
+			end
+		end })
+	end
+`,
+	},
+	{
+		// Moveable's ShowMesh, HideMesh and MeshIsVisible (up to 1.0.6): SetMeshVisible and
+		// GetMeshVisible since (6ca9b1068).
+		upTo: [1, 0, 6],
+		lua: `	local Moveable = TEN.Objects.Moveable
+	if Moveable.ShowMesh == nil then
+		Moveable.ShowMesh = function(self, index) self:SetMeshVisible(index, true) end
+		Moveable.HideMesh = function(self, index) self:SetMeshVisible(index, false) end
+		Moveable.MeshIsVisible = function(self, index) return self:GetMeshVisible(index) end
+	end
+`,
+	},
+];
+
+// The engine version of levels for TombEngine 1.5 and earlier, which say the version of Tomb
+// Editor that made them: the two were released in pairs (Tomb Editor 1.6.4 with TombEngine
+// 1.0.7, 1.6.6 with 1.0.8, 1.6.8 with 1.1, 1.6.9 with 1.2, 1.7.0 to 1.7.2 with 1.3 to 1.5; what
+// scripts and settings tell apart).
+export function engineOfOldLevels(stamp: readonly number[]): [number, number, number] {
+	if (stamp[0] === 1 && stamp[1] >= 7)
+		return [1, 3 + Math.min(stamp[2], 2), 0];
+	if (stamp[0] !== 1 || stamp[1] !== 6)
+		return [1, 0, 6];
+	return stamp[2] >= 8 ? [1, stamp[2] - 7, 0] : stamp[2] >= 6 ? [1, 0, 8] : stamp[2] >= 4 ? [1, 0, 7] : [1, 0, 6];
+}
+
+// Gameflow.lua of a game of this TombEngine version, for 2.0 (unchanged from 1.6 on).
+export function migratedGameflow(script: Uint8Array, version: readonly number[]): Uint8Array<ArrayBuffer> | null {
+	const parts = LEGACY_SCRIPTING.filter(part => !before(part.upTo, version));
+	if (parts.length === 0)
+		return null;
+	const lua = `-- Added when this game was converted for the browser: what TombEngine ${version[0]}.${version[1]} had for
+-- this game's scripts and this one has elsewhere.
+do
+${parts.map(part => part.lua).join('')}end
+
+`;
+	// After a UTF-8 byte order mark, which Lua skips only at the very start.
+	const at = script[0] === 0xef && script[1] === 0xbb && script[2] === 0xbf ? 3 : 0;
+	const block = new TextEncoder().encode(lua);
+	const out = new Uint8Array(script.length + block.length);
+	out.set(script.subarray(0, at), 0);
+	out.set(block, at);
+	out.set(script.subarray(at), at + block.length);
 	return out;
 }

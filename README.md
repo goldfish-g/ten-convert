@@ -16,37 +16,43 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
 - what only the Windows build or the editor uses is left out (`Bin/`, `Logs/`, exe, dll,
   pdb, compiled shaders), and archives inside the game, which are reported;
 - the levels the game flow names must be of TombEngine 2.0, the format the web engine
-  reads, or of 1.6 to 1.11, which are migrated (below) when the package file is read;
-  older ones make the game unplayable for now, levels the game flow doesn't name stay in
-  the package unchecked;
+  reads, or of 1.0.2 to 1.11, which are migrated (below) when the package file is read;
+  older ones make the game unplayable, levels the game flow doesn't name stay in the
+  package unchecked;
 - with migrated levels, the scripts' code gets 2.0's names for values TombEngine renamed
   since the game's version without keeping the old names (`ObjID.CROSSHAIR` is
   `ObjID.CROSSHAIR_GRAPHICS`), and `Scripts/Settings.lua` gets settings it added since,
-  set as that version played (`src/scripts.ts`);
+  set as that version played, and for 1.5 and earlier `Scripts/Gameflow.lua` gets
+  `Flow.Animations` and `Flow.SetAnimations`, which 1.6 made settings (`src/scripts.ts`);
 - the game's shader sources are ported and compiled (below) into
   `Shaders/WebGL.tenshaders`, or left out when they are stock;
 - videos are made playable in every browser (below), when the package file is read;
 - every other file goes into the package as it is, read from the archive when stored.
 
-Of the 88 TEN games on TRCustoms, 70 convert: 13 made with TombEngine 2.0, 27 with 1.11,
-12 with 1.10, 10 with 1.9, 3 with 1.8 and 5 with 1.7.
+Of the 88 TEN games on TRCustoms, 86 convert: 13 made with TombEngine 2.0, 27 with 1.11,
+12 with 1.10, 10 with 1.9, 3 with 1.8, 5 with 1.7 and 16 with 1.0.2 to 1.5. One made with
+1.0.0 (levels of another kind, `.trc`) doesn't, nor one made with a test build of 1.11.
 
 ## Levels
 
-`src/level` rewrites a level of TombEngine 1.6 to 1.11 in the layout of 2.0, one version
-after the other (`from-1.8.ts` to `from-1.11.ts`), walking its blocks as each version's
-loader read them (`Specific/level.cpp` at that version's tag) and checking each walk ends
-where its block does. What a later version reads and an earlier one had no equivalent of
-is set as the earlier one played: keyframes become every frame as 1.11 blended them, no
-blending or root motion, motion curves that are straight lines, the material properties
-Tomb Editor 2.0 gives by default (glow at full strength), and so on (each file says what
-and why). The first block (textures, sounds) is copied as it is from 1.10 on.
+`src/level` rewrites a level of TombEngine 1.0.2 to 1.11 in the layout of 2.0, one version
+after the other (`from-1.5.ts` to `from-1.11.ts`), walking its blocks as each version's
+loader read them (`Specific/level.cpp` at that version's tag or release commit) and
+checking each walk ends where its block does. What a later version reads and an earlier one
+had no equivalent of is set as the earlier one played: keyframes become every frame as 1.11
+blended them, no blending or root motion, motion curves that are straight lines, the
+material properties Tomb Editor 2.0 gives by default (glow at full strength), and so on
+(each file says what and why). The first block (textures, sounds) is copied as it is from
+1.10 on.
 
-A level says the version of Tomb Editor that made it, which the engine's matches from
-1.8 on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, levels for 1.5 and earlier
-(one zlib block, other sections), some of which say 1.6 or 1.7, aren't migrated yet. Of
-the corpus' levels for TombEngine 1.6 to 1.11, all but one, made with a test build of
-1.11, migrate.
+A level says the version of Tomb Editor that made it, which the engine's matches from 1.8
+on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.2 to 1.5 say 1.5 to
+1.7 and are one zlib stream with their sections in another order, which `from-1.5.ts`
+splits into 1.6's three blocks, in the layout of 1.0.2 to 1.0.5, 1.0.6, 1.0.7 to 1.2 or
+1.3 to 1.5, whichever walks to the end. Pathfinding zones of levels made before 1.11 get
+the amphibious group 1.11 inserted (`from-1.11.ts`), else 2.0 would read their human zones
+as amphibious ones and their flyer zones as human ones. Of the corpus' levels for
+TombEngine 1.0.2 to 1.11, all but one, made with a test build of 1.11, migrate.
 
 ## Videos
 

@@ -4,8 +4,8 @@
 // lists them: games reach two gigabytes, which can't be held in a phone's memory, and
 // most files go into the package unchanged.
 
-import { canMigrate, LevelDataError, levelSupport, migrateLevel, type MigrationReport } from './level/index.ts';
-import { migratedSettings, renamedNames } from './scripts.ts';
+import { LevelDataError, levelSupport, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
+import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
 import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
 import type { TenVideoModule } from './video/tenvideo.ts';
@@ -206,6 +206,10 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	// Levels are read only by their header; a large game's are gigabytes. Those of TombEngine
 	// 1.11 are migrated when read.
 	let newest: [number, number, number] | null = null;
+	// The newest of levels laid out as 1.6's and later, whose version is the engine's (levels
+	// of 1.5 and earlier say the version of Tomb Editor that made them, 1.5 to 1.7).
+	let newestLaidOut: [number, number, number] | null = null;
+	const newer = (version: number[], than: number[] | null) => than === null || version[0] * 65536 + version[1] * 256 + version[2] > than[0] * 65536 + than[1] * 256 + than[2];
 	const tooOld: string[] = [];
 	const toMigrate = new Map<string, string>();
 	for (const level of levels) {
@@ -214,13 +218,17 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 			tooOld.push(`${level.path} (an early TombEngine format)`);
 			continue;
 		}
-		if (newest === null || version[0] * 65536 + version[1] * 256 + version[2] > newest[0] * 65536 + newest[1] * 256 + newest[2])
+		if (newer(version, newest))
 			newest = version;
 		const support = levelSupport(version);
-		if (support === 'migrate' && await canMigrate(await level.read()))
+		const container = support === 'migrate' ? await migratableContainer(await level.read()) : null;
+		const laidOut = support === 'as-is' || container === 'blocks';
+		if (laidOut && newer(version, newestLaidOut))
+			newestLaidOut = version;
+		if (support === 'migrate' && container !== null)
 			toMigrate.set(level.path, versionText(version));
 		else if (support === 'migrate')
-			tooOld.push(`${level.path} (TombEngine 1.5 or earlier, though it says ${versionText(version)})`);
+			tooOld.push(`${level.path} (older than TombEngine 1.0.2, though it says ${versionText(version)})`);
 		else if (support === 'unsupported')
 			tooOld.push(`${level.path} (TombEngine ${versionText(version)})`);
 	}
@@ -306,17 +314,28 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 			notes.push(`Names TombEngine renamed since the game's version were given its own in: ${renamed.join(', ')}.`);
 	}
 
-	// Settings added since, set as the game's TombEngine played (its newest level's), for a game
-	// whose levels were migrated.
+	// The engine version the game's scripts were written for: its newest level laid out as
+	// 1.6's and later says it, else the newest of its older ones tells.
+	const engineVersion = newestLaidOut ?? engineOfOldLevels(newest!);
+
+	// Settings added since, set as the game's TombEngine played, and what scripts of 1.5 and
+	// earlier had that became settings, for a game whose levels were migrated.
 	if (toMigrate.size > 0) {
 		const index = packageFiles.findIndex(file => file.path.toLowerCase() === 'scripts/settings.lua');
 		const own = index >= 0 ? new Uint8Array(await (await packageFiles[index].read()).arrayBuffer()) : null;
-		const blob = new Blob([migratedSettings(own, newest!)]);
+		const blob = new Blob([migratedSettings(own, engineVersion)]);
 		const file = { path: index >= 0 ? packageFiles[index].path : 'Scripts/Settings.lua', size: blob.size, video: false, read: async () => blob };
 		if (index >= 0)
 			packageFiles[index] = file;
 		else
 			packageFiles.push(file);
+
+		const flowIndex = packageFiles.findIndex(file => file.path.toLowerCase() === 'scripts/gameflow.lua');
+		const flow = migratedGameflow(new Uint8Array(await (await packageFiles[flowIndex].read()).arrayBuffer()), engineVersion);
+		if (flow !== null) {
+			const flowBlob = new Blob([flow]);
+			packageFiles[flowIndex] = { path: packageFiles[flowIndex].path, size: flowBlob.size, video: false, read: async () => flowBlob };
+		}
 	}
 
 	step('Porting its shaders');
