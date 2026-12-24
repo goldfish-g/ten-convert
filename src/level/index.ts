@@ -1,7 +1,8 @@
 // Levels of older TombEngine versions, rewritten in the layout the web engine (2.0.2) reads.
 
 import { LevelDataError } from './bytes.ts';
-import { copyBlock, HEADER_SIZE, openContainer, readBlock, writeBlock, type LevelVersion } from './container.ts';
+import { copyBlock, HEADER_SIZE, openContainer, readBlock, writeBlock, type LevelContainer, type LevelVersion } from './container.ts';
+import { OLD_LAYOUTS, splitLevel1_5, type LevelBlocks, type OldLayout } from './from-1.5.ts';
 import { migrateGeometryBlock1_8 } from './from-1.8.ts';
 import { migrateGeometryBlock1_9, migrateMediaBlock1_9 } from './from-1.9.ts';
 import { migrateGeometryBlock1_10 } from './from-1.10.ts';
@@ -13,23 +14,26 @@ export type { MigrationReport } from './from-1.11.ts';
 // The version migrated levels say they were made for.
 const MIGRATED_VERSION: LevelVersion = [2, 0, 2, 0];
 
-// Whether a level can be migrated, from its container alone (a few bytes read): levels for
-// TombEngine 1.5 and earlier, some of which say 1.6 or 1.7, have one of another kind.
-export async function canMigrate(file: Blob): Promise<boolean> {
+// How a level can be migrated, from its container alone (a few bytes read): from the three
+// blocks of 1.6 and later, the one of 1.5 and earlier ('single'), or not (null).
+export async function migratableContainer(file: Blob): Promise<'blocks' | 'single' | null> {
 	try {
-		return (await openContainer(file)).blocks.length === 3;
+		const container = await openContainer(file);
+		return container.single ? 'single' : container.blocks.length === 3 ? 'blocks' : null;
 	} catch (error) {
 		if (error instanceof LevelDataError)
-			return false;
+			return null;
 		throw error;
 	}
 }
 
-// Whether a level of this version is read as it is (2.0), can be migrated (1.6 - 1.11: levels of 1.6 and 1.7 are laid out as 1.8's), or neither.
+// Whether a level of this version (the Tomb Editor that made it) is read as it is (2.0), can be
+// migrated (1.5 - 1.11: levels for TombEngine 1.0.2 to 1.5 say 1.5 to 1.7, those for 1.6 and
+// 1.7 are laid out as 1.8's), or neither.
 export function levelSupport(version: readonly number[]): 'as-is' | 'migrate' | 'unsupported' {
 	if (version[0] === 2 && version[1] === 0)
 		return 'as-is';
-	if (version[0] === 1 && version[1] >= 6 && version[1] <= 11)
+	if (version[0] === 1 && version[1] >= 5 && version[1] <= 11)
 		return 'migrate';
 	return 'unsupported';
 }
@@ -38,11 +42,11 @@ export interface MigratedLevel {
 	file: Blob;
 	from: LevelVersion;
 	// The layout its data had: some levels say 1.11 with 1.10's.
-	layout: '1.8' | '1.9' | '1.10' | '1.11';
+	layout: '1.8' | '1.9' | '1.10' | '1.11' | OldLayout;
 	report: MigrationReport;
 }
 
-type Layout = MigratedLevel['layout'];
+type Layout = Exclude<MigratedLevel['layout'], OldLayout>;
 
 function migrateBlocks(geometry: Uint8Array, dynamic: Uint8Array, layout: Layout, report: MigrationReport) {
 	if (layout === '1.8')
@@ -57,11 +61,54 @@ function migrateBlocks(geometry: Uint8Array, dynamic: Uint8Array, layout: Layout
 	return { geometry: migrated.data, dynamic: migrateDynamicBlock(dynamic, migrated.materials, report, flybys) };
 }
 
+// A level of 1.5 or earlier: its one block split into 1.6's three, in the layout (old ones
+// newest first) whose walk ends where the data does, then migrated as a level of 1.8.
+async function migrateOldLevel(file: Blob, container: LevelContainer): Promise<MigratedLevel> {
+	const data = await readBlock(file, container.blocks[0]);
+	let failure: unknown = null;
+	for (const layout of OLD_LAYOUTS) {
+		const report: MigrationReport = { notes: [], animations: 0, keyframes: 0, frames: 0 };
+		let split: LevelBlocks;
+		let blocks;
+		try {
+			split = splitLevel1_5(data, layout);
+			blocks = migrateBlocks(split.geometry, split.dynamic, '1.8', report);
+		} catch (error) {
+			if (!(error instanceof LevelDataError))
+				throw error;
+			failure ??= error;
+			continue;
+		}
+
+		// The header gains the level hash 1.6 added (to tell a changed file on a fast reload).
+		const header = new Uint8Array(HEADER_SIZE);
+		header.set(container.header.subarray(0, 12));
+		header.set(MIGRATED_VERSION, 4);
+		new DataView(header.buffer).setUint32(12, levelHash(data), true);
+		const parts = [header, writeBlock(migrateMediaBlock1_9(split.media)), writeBlock(blocks.geometry), writeBlock(blocks.dynamic)];
+		report.notes.push(`The level was laid out as those of TombEngine ${OLD_LAYOUT_RELEASES[layout]} are.`);
+		return { file: new Blob(parts), from: container.version, layout, report };
+	}
+	throw failure;
+}
+
+const OLD_LAYOUT_RELEASES: Record<OldLayout, string> = { '1.0.2': '1.0.2 to 1.0.5', '1.0.6': '1.0.6', '1.0.7': '1.0.7 to 1.2', '1.3': '1.3 to 1.5' };
+
+// FNV-1a of the data's length and first megabyte.
+function levelHash(data: Uint8Array): number {
+	let hash = 0x811c9dc5 ^ data.length;
+	for (let i = 0; i < Math.min(data.length, 1 << 20); i++)
+		hash = Math.imul(hash ^ data[i], 0x01000193);
+	return hash >>> 0;
+}
+
 export async function migrateLevel(file: Blob): Promise<MigratedLevel> {
 	const container = await openContainer(file);
 	const from = container.version;
 	if (levelSupport(from) !== 'migrate')
 		throw new LevelDataError(`Levels of TombEngine ${from.join('.')} can't be migrated.`);
+	if (container.single)
+		return migrateOldLevel(file, container);
 	if (container.blocks.length !== 3)
 		throw new LevelDataError(`The level has ${container.blocks.length} blocks, not 3.`);
 

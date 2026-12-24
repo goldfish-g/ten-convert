@@ -4,6 +4,8 @@
 // (uint32 each) and an LZ4 block; in 1.10, its sizes (int32 each) and one LZ4 block.
 // Levels of 1.10 and later have three blocks: textures and sounds, then rooms and objects,
 // then what a level starts with (items, cameras, event sets...).
+// Up to TombEngine 1.5 the header was 12 bytes (no level hash), followed by the sizes (int32
+// each) of one zlib stream holding everything (from-1.5.ts).
 
 import { LevelDataError } from './bytes.ts';
 import { compressBlock, decompressBlock } from './lz4.ts';
@@ -29,6 +31,8 @@ export interface LevelContainer {
 	header: Uint8Array;
 	version: LevelVersion;
 	blocks: Block[];
+	// Up to 1.5: its one block is all the level, after a 12-byte header.
+	single: boolean;
 }
 
 async function readBytes(file: Blob, start: number, end: number): Promise<Uint8Array<ArrayBuffer>> {
@@ -59,8 +63,23 @@ async function chainBlocks(file: Blob, sizesSize: 16 | 8, zlibVersion: boolean):
 	return blocks;
 }
 
-// Reads the header and finds the blocks of a level of TombEngine 1.10 or later, by their
-// layout rather than the version the header gives (some levels say 1.11 in a 1.10 container).
+// The one zlib stream of a level of 1.5 or earlier, if its sizes fit the file.
+async function singleBlock(file: Blob): Promise<Block | null> {
+	const OLD_HEADER_SIZE = 12;
+	const bytes = await readBytes(file, OLD_HEADER_SIZE, OLD_HEADER_SIZE + 10);
+	if (bytes.length < 10)
+		return null;
+	const view = new DataView(bytes.buffer);
+	const uncompressedSize = view.getInt32(0, true);
+	const compressedSize = view.getInt32(4, true);
+	const zlib = (bytes[8] & 0x0f) === 8 && ((bytes[8] << 8) | bytes[9]) % 31 === 0;
+	if (uncompressedSize <= 0 || compressedSize <= 0 || OLD_HEADER_SIZE + 8 + compressedSize !== file.size || !zlib)
+		return null;
+	return { offset: OLD_HEADER_SIZE, size: 8 + compressedSize, uncompressedSize, sizesSize: 8, zlib: true };
+}
+
+// Reads the header and finds the blocks of a level, by their layout rather than the version
+// the header gives (some levels say 1.11 in a 1.10 container, some 1.6 in a 1.5 one).
 export async function openContainer(file: Blob): Promise<LevelContainer> {
 	const header = await readBytes(file, 0, HEADER_SIZE);
 	if (header.length < HEADER_SIZE || header[0] !== 0x54 || header[1] !== 0x45 || header[2] !== 0x4e)
@@ -69,9 +88,13 @@ export async function openContainer(file: Blob): Promise<LevelContainer> {
 
 	const zlibVersion = version[0] === 1 && version[1] <= 9;
 	const blocks = (await chainBlocks(file, 16, zlibVersion)) ?? (await chainBlocks(file, 8, zlibVersion));
-	if (blocks === null)
-		throw new LevelDataError("The level's blocks don't fit the file: its layout is older than TombEngine 1.10.");
-	return { header, version, blocks };
+	if (blocks !== null)
+		return { header, version, blocks, single: false };
+
+	const single = await singleBlock(file);
+	if (single === null)
+		throw new LevelDataError("The level's blocks don't fit the file: its layout is none TombEngine had.");
+	return { header, version, blocks: [single], single: true };
 }
 
 export async function readBlock(file: Blob, block: Block): Promise<Uint8Array> {
