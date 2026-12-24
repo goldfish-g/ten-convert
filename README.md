@@ -45,6 +45,11 @@ material properties Tomb Editor 2.0 gives by default (glow at full strength), an
 (each file says what and why). The first block (textures, sounds) is copied as it is from
 1.10 on.
 
+2.0's shaders double every color, which earlier ones drew as it was, so Tomb Editor 2.0
+writes a level's colors halved. So does the migration, in its last step (`from-1.11.ts`),
+which every older level goes through once: rooms' vertex colors, ambient light and lights,
+and the colors of statics and moveables, as Tomb Editor does, and no others.
+
 A level says the version of Tomb Editor that made it, which the engine's matches from 1.8
 on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.2 to 1.5 say 1.5 to
 1.7 and are one zlib stream with their sections in another order, which `from-1.5.ts`

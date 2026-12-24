@@ -16,12 +16,18 @@
 //   themselves moved into the third block. The properties are those Tomb Editor 2.0 gives by
 //   default, which draw as 1.11 did: emissive maps at full strength, reflections untinted
 //   and unmasked.
+// - Colors: halved. Up to 1.11 a level's colors went from 0 to 2, 1 being neutral, and were
+//   drawn as they are; 2.0's shaders double them (TombEngine a9c896ec0), so Tomb Editor 2.0
+//   writes half (6c67844a3, NormalizeColorRange) of these, no others: rooms' vertices,
+//   ambient light and lights of every type, statics and moveables (not their alpha). Meshes'
+//   vertex colors, which multiply those, didn't change, nor what colors in scripts look like.
 // - Flyby cameras: 2.0 adds depth of field to each, here none.
 // Object, sound, animation and state numbers didn't change from 1.11.1 to 2.0.2.
 
 import { ByteReader, ByteWriter, LevelDataError } from './bytes.ts';
 
 const CUBE_COUNT_MAX = 1024 * 1024 * 1024;
+const COLOR_SCALE = 0.5;
 
 // A level's materials, as the third block of 2.0 holds them.
 export interface Material {
@@ -80,13 +86,15 @@ function skipBuckets(r: ByteReader, withShine: boolean): void {
 	}
 }
 
-// LoadStaticRoomData.
-export function skipRooms(r: ByteReader): number {
+// LoadStaticRoomData. passColors goes past the next colors, a count of floats.
+export function skipRooms(r: ByteReader, passColors = (floatCount: number) => r.skip(floatCount * 4)): number {
 	const roomCount = r.count();
 	for (let i = 0; i < roomCount; i++) {
 		r.skip(16); // Position x and z, bottom and top.
 		const vertexCount = r.count(CUBE_COUNT_MAX);
-		r.skip(vertexCount * 36); // Positions, colors, effects.
+		r.skip(vertexCount * 12); // Positions.
+		passColors(vertexCount * 3);
+		r.skip(vertexCount * 12); // Effects.
 		skipBuckets(r, false);
 
 		const portalCount = r.count();
@@ -101,7 +109,11 @@ export function skipRooms(r: ByteReader): number {
 		r.skip(xSize * zSize * (16 + 2 * (4 + 8 + 24) + 4 + 8));
 
 		const lightCount = r.count();
-		r.skip(lightCount * (12 + 12 + 12 + 20 + 2));
+		for (let j = 0; j < lightCount; j++) {
+			r.skip(12 + 12); // Position, direction.
+			passColors(3);
+			r.skip(20 + 2); // Intensity, ranges, length, cutoff; type, casts shadows.
+		}
 	}
 	return roomCount;
 }
@@ -305,8 +317,14 @@ export function migrateGeometryBlock(data: Uint8Array, report: MigrationReport):
 		w.bytes(data.subarray(mark, r.position));
 		mark = r.position;
 	};
+	const halveColors = (floatCount: number) => {
+		copy();
+		for (let i = 0; i < floatCount; i++)
+			w.float(r.float() * COLOR_SCALE);
+		mark = r.position;
+	};
 
-	skipRooms(r);
+	skipRooms(r, halveColors);
 	const floorDataCount = r.int32();
 	if (floorDataCount < 0)
 		throw new LevelDataError(`The level has ${floorDataCount} words of floor data.`);
@@ -451,6 +469,11 @@ export function migrateDynamicBlock(data: Uint8Array, materials: Material[], rep
 		w.bytes(data.subarray(mark, r.position));
 		mark = r.position;
 	};
+	const halveColor = () => {
+		copy();
+		w.vector(r.vector(3).map(value => value * COLOR_SCALE));
+		mark = r.position;
+	};
 
 	// LoadDynamicRoomData.
 	const roomCount = r.count();
@@ -459,8 +482,15 @@ export function migrateDynamicBlock(data: Uint8Array, materials: Material[], rep
 		const tagCount = r.count();
 		for (let j = 0; j < tagCount; j++)
 			r.skipString();
-		r.skip(12 + 20); // Ambient, flipped room, flags, mesh effect, reverb, flip number.
-		skipNamed(r, r.count(), 12 + 6 + 4 + 2 + 16 + 2 + 2); // Statics.
+		halveColor(); // Ambient light.
+		r.skip(20); // Flipped room, flags, mesh effect, reverb, flip number.
+		const staticCount = r.count();
+		for (let j = 0; j < staticCount; j++) {
+			r.skip(12 + 6 + 4 + 2); // Position, orientation, scale, flags.
+			halveColor();
+			r.skip(4 + 2 + 2); // Alpha, slot, hit points.
+			r.skipString();
+		}
 		const volumeCount = r.count();
 		for (let j = 0; j < volumeCount; j++) {
 			r.skip(4 + 12 + 16 + 12 + 2); // Type, position, orientation, scale, enabled, adjacent rooms.
@@ -469,7 +499,13 @@ export function migrateDynamicBlock(data: Uint8Array, materials: Material[], rep
 		}
 	}
 
-	skipNamed(r, r.count(), 42); // Items.
+	const itemCount = r.count();
+	for (let i = 0; i < itemCount; i++) {
+		r.skip(2 + 2 + 12 + 6); // Object, room, position, orientation.
+		halveColor();
+		r.skip(4 + 2 + 2); // Alpha, OCB, flags.
+		r.skipString();
+	}
 	skipNamed(r, r.count(), 30); // AI objects.
 	skipNamed(r, r.count(), 24); // Cameras.
 	copy();
