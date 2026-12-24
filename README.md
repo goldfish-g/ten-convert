@@ -146,10 +146,10 @@ port the shader folder of each game (one folder per game) and report each file a
 edit; compile a folder; build each game's shaders and check their interface is the
 engine's; convert videos, or say what each needs, reporting speed and size; convert a
 game's archive, writing it as a game of the test platform (`ten-web`, `<out>/Engine`
-and `<out>/web-files.json`); convert every archive of a folder, reporting one line a
-game; migrate a level; migrate every level of archives the converter would
-migrate (a check of the layouts walked); check how Tomb Editor made the face normals of a
-1.10 level.
+and `<out>/web-files.json`); convert every archive of a folder, its older levels
+migrated, reporting one line a game and the games refused; migrate a level; migrate every
+level of archives the converter would migrate (a check of the layouts walked); check how
+Tomb Editor made the face normals of a 1.10 level.
 
 Node has no WebCodecs, so videos convert there in WebAssembly only. For the browser's
 codecs, `test/browser/serve.ts` serves this folder to a browser (TypeScript stripped
