@@ -29,7 +29,7 @@ export async function migratableContainer(file: Blob): Promise<'blocks' | 'singl
 }
 
 // Whether a level of this version (the Tomb Editor that made it) is read as it is (2.0), can be
-// migrated (1.5 - 1.11: levels for TombEngine 1.0.2 to 1.5 say 1.5 to 1.7, those for 1.6 and
+// migrated (1.5 - 1.11: levels for TombEngine 1.0.0 to 1.5 say 1.5 to 1.7, those for 1.6 and
 // 1.7 are laid out as 1.8's), or neither.
 export function levelSupport(version: readonly number[]): 'as-is' | 'migrate' | 'unsupported' {
 	if (version[0] === 2 && version[1] === 0)
@@ -104,7 +104,7 @@ async function migrateOldLevel(file: Blob, container: LevelContainer): Promise<M
 	throw failure;
 }
 
-const OLD_LAYOUT_RELEASES: Record<OldLayout, string> = { '1.0.2': '1.0.2 to 1.0.5', '1.0.6': '1.0.6', '1.0.7': '1.0.7 to 1.2', '1.3': '1.3 to 1.5' };
+const OLD_LAYOUT_RELEASES: Record<OldLayout, string> = { '1.0.0': '1.0.0', '1.0.2': '1.0.1 to 1.0.5', '1.0.6': '1.0.6', '1.0.7': '1.0.7 to 1.2', '1.3': '1.3 to 1.5' };
 
 // FNV-1a of the data's length and first megabyte.
 function levelHash(data: Uint8Array): number {

@@ -1,10 +1,10 @@
-// A level of TombEngine 1.0.2 to 1.5, in the layout of 1.6, whose loader 1.7 and 1.8 kept
+// A level of TombEngine 1.0.0 to 1.5, in the layout of 1.6, whose loader 1.7 and 1.8 kept
 // (then migrated as a level of 1.8 is).
 //
 // Up to 1.5 a level was one zlib stream (container.ts) holding, in order: textures, rooms (all
 // their data), floor data, objects, sprites, cameras, sound sources, boxes, animated textures,
-// items, AI objects, event sets, samples (Specific/level.cpp at each release's commit: 1.0.2
-// 0924111dc, 1.0.8 332354a0f, 1.1 1a53d3a1b, 1.2 e7ffb94d1, 1.3 72ae2842e, 1.4 3189b8093, 1.5
+// items, AI objects, event sets, samples (Specific/level.cpp at each release's commit: 1.0.0
+// v.1.0.0, 1.0.1 v.1.0.1, 1.0.2 0924111dc, 1.0.8 332354a0f, 1.1 1a53d3a1b, 1.2 e7ffb94d1, 1.3 72ae2842e, 1.4 3189b8093, 1.5
 // 0b5ea0db7). 1.6 put those in three blocks: textures and samples; rooms' geometry, sectors
 // and lights, floor data, objects, sprites, boxes, mirrors, animated textures; rooms' names,
 // tags, ambient light, flags, statics and volumes, items, AI objects, cameras, sound sources,
@@ -23,17 +23,22 @@
 //   crocodile-like, baddy-like, Von Croy-like) and a flying one for each flip state; from
 //   1.0.7 they are counted, and grouped skeleton, basic, water (the crocodile-like rules),
 //   human (the baddy-like rules), flyer, which is what the older ones become, Von Croy's
-//   left out (TombEngine.cs and Pathfinding.cs of Tomb Editor 1.6.3 and 1.6.4).
+//   left out (TombEngine.cs and Pathfinding.cs of Tomb Editor 1.6.3 and 1.6.4);
+// - before 1.0.1, rooms had no names nor tags and volumes no names; items, statics and AI
+//   objects turned around the vertical axis only, and statics had no scale; and animations
+//   had TR4's speeds, forward and sideways: one at the first frame and what each frame adds,
+//   in 65536ths, where 1.0.1 has the speeds (sideways, down, forward) the animation starts
+//   and ends with, reached one frame past its last (Game/animation.cpp of both).
 
 import { ByteReader, ByteWriter, LevelDataError } from './bytes.ts';
 
 const CUBE_COUNT_MAX = 1024 * 1024 * 1024;
 
-// The first release laid out so: 1.0.2 to 1.0.5, 1.0.6, 1.0.7 to 1.2, 1.3 to 1.5.
-export type OldLayout = '1.0.2' | '1.0.6' | '1.0.7' | '1.3';
+// The first release laid out so: 1.0.0, 1.0.1 to 1.0.5, 1.0.6, 1.0.7 to 1.2, 1.3 to 1.5.
+export type OldLayout = '1.0.0' | '1.0.2' | '1.0.6' | '1.0.7' | '1.3';
 
 // Newest first: a level is read as the first whose walk ends where its data does.
-export const OLD_LAYOUTS: readonly OldLayout[] = ['1.3', '1.0.7', '1.0.6', '1.0.2'];
+export const OLD_LAYOUTS: readonly OldLayout[] = ['1.3', '1.0.7', '1.0.6', '1.0.2', '1.0.0'];
 
 export interface LevelBlocks {
 	media: Uint8Array;
@@ -45,6 +50,27 @@ export interface LevelBlocks {
 const OLD_ZONE_GROUPS = 6;
 const ZONES_FROM_OLD = [0, 1, 2, 3, 5];
 const SPR = 0x00525053;
+const FULL_SCALE = new Uint8Array(new Float32Array([1]).buffer);
+
+// Named records of 1.0.0 (their bytes up to an angle around the vertical axis, and from there
+// to their name) as 1.0.1's, with the two other angles, and after them more bytes, which a
+// static's scale is.
+function turnedRecords(r: ByteReader, before: number, after: number, added = new Uint8Array(0)): Uint8Array {
+	const count = r.count();
+	const w = new ByteWriter(64 + count * (before + after + 32));
+	w.int32(count);
+	for (let i = 0; i < count; i++) {
+		w.bytes(r.slice(before));
+		w.int16(0);
+		w.int16(0);
+		w.bytes(added);
+		const start = r.position;
+		r.skip(after);
+		r.skipString();
+		w.bytes(r.bytes.subarray(start, r.position));
+	}
+	return w.result();
+}
 
 function skipNamed(r: ByteReader, count: number, fixedSize: number): void {
 	for (let i = 0; i < count; i++) {
@@ -93,11 +119,16 @@ function splitRooms(r: ByteReader, geometry: ByteWriter, dynamic: ByteWriter, la
 	dynamic.int32(roomCount);
 	for (let i = 0; i < roomCount; i++) {
 		let start = r.position;
-		r.skipString(); // Name.
-		const tagCount = r.count();
-		for (let j = 0; j < tagCount; j++)
-			r.skipString();
-		dynamic.bytes(data.subarray(start, r.position));
+		if (layout === '1.0.0') {
+			dynamic.uint8(0); // An empty name,
+			dynamic.int32(0); // no tags.
+		} else {
+			r.skipString(); // Name.
+			const tagCount = r.count();
+			for (let j = 0; j < tagCount; j++)
+				r.skipString();
+			dynamic.bytes(data.subarray(start, r.position));
+		}
 
 		start = r.position;
 		r.skip(16); // Position x and z, bottom and top.
@@ -119,8 +150,13 @@ function splitRooms(r: ByteReader, geometry: ByteWriter, dynamic: ByteWriter, la
 
 		// Statics and volumes, which 1.6 reads after the room's flags.
 		start = r.position;
-		skipNamed(r, r.count(), 12 + 6 + 4 + 2 + 16 + 2 + 2); // Statics.
-		const statics = data.subarray(start, r.position);
+		let statics: Uint8Array;
+		if (layout === '1.0.0') {
+			statics = turnedRecords(r, 12 + 2, 2 + 16 + 2 + 2, FULL_SCALE);
+		} else {
+			skipNamed(r, r.count(), 12 + 6 + 4 + 2 + 16 + 2 + 2); // Statics.
+			statics = data.subarray(start, r.position);
+		}
 		const volumes = new ByteWriter(64);
 		const volumeCount = r.count();
 		volumes.int32(volumeCount);
@@ -133,7 +169,10 @@ function splitRooms(r: ByteReader, geometry: ByteWriter, dynamic: ByteWriter, la
 				volumes.uint8(0);
 			}
 			start = r.position;
-			r.skipString(); // Name.
+			if (layout === '1.0.0')
+				volumes.uint8(0); // An empty name.
+			else
+				r.skipString(); // Name.
 			r.skip(4); // Event set.
 			volumes.bytes(data.subarray(start, r.position));
 		}
@@ -147,8 +186,26 @@ function splitRooms(r: ByteReader, geometry: ByteWriter, dynamic: ByteWriter, la
 	geometry.bytes(r.slice(floorDataCount * 2));
 }
 
+// The animations of 1.0.0, with 1.0.1's speeds.
+function copyAnimations1_0_0(r: ByteReader, w: ByteWriter): void {
+	const animationCount = r.count();
+	w.int32(animationCount);
+	for (let i = 0; i < animationCount; i++) {
+		w.bytes(r.slice(12)); // First keyframe, interpolation, state.
+		const [forward, forwardAdded, sideways, sidewaysAdded] = r.vector(4).map(value => value / 65536);
+		const frameStart = r.int32();
+		const frameEnd = r.int32();
+		const frameCount = frameEnd - frameStart + 1;
+		w.vector([sideways, 0, forward]);
+		w.vector([sideways + sidewaysAdded * frameCount, 0, forward + forwardAdded * frameCount]);
+		w.int32(frameStart);
+		w.int32(frameEnd);
+		w.bytes(r.slice(24)); // Next animation and frame, state dispatches, commands.
+	}
+}
+
 // Objects, their commands made int32.
-function copyObjects(r: ByteReader, w: ByteWriter): void {
+function copyObjects(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
 	const data = r.bytes;
 	let start = r.position;
 	const meshCount = r.count();
@@ -158,7 +215,13 @@ function copyObjects(r: ByteReader, w: ByteWriter): void {
 		r.skip(vertexCount * 40); // Positions, colors, effects, bones.
 		skipBuckets(r, true);
 	}
-	r.skip(r.count() * 68); // Animations.
+	if (layout === '1.0.0') {
+		w.bytes(data.subarray(start, r.position));
+		copyAnimations1_0_0(r, w);
+		start = r.position;
+	} else {
+		r.skip(r.count() * 68); // Animations.
+	}
 	r.skip(r.count() * 12); // State dispatches.
 	r.skip(r.count() * 16); // Their frame ranges.
 	w.bytes(data.subarray(start, r.position));
@@ -183,6 +246,24 @@ function copyObjects(r: ByteReader, w: ByteWriter): void {
 	w.bytes(data.subarray(start, r.position));
 }
 
+// The AI objects of 1.0.0, whose angle came after their flags.
+function copyAiObjects1_0_0(r: ByteReader, w: ByteWriter): void {
+	const count = r.count();
+	w.int32(count);
+	for (let i = 0; i < count; i++) {
+		w.bytes(r.slice(2 + 2 + 12)); // Object, room, position.
+		const flags = r.slice(4); // OCB, flags.
+		w.bytes(r.slice(2)); // Angle.
+		w.int16(0);
+		w.int16(0);
+		w.bytes(flags);
+		const start = r.position;
+		r.skip(4); // Box.
+		r.skipString(); // Name.
+		w.bytes(r.bytes.subarray(start, r.position));
+	}
+}
+
 // Boxes, overlaps and zones, the zones counted.
 function copyBoxes(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
 	const data = r.bytes;
@@ -190,7 +271,7 @@ function copyBoxes(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
 	const boxCount = r.count(CUBE_COUNT_MAX);
 	r.skip(boxCount * 28);
 	r.skip(r.count(CUBE_COUNT_MAX) * 8); // Overlaps.
-	if (layout !== '1.0.2' && layout !== '1.0.6') {
+	if (layout !== '1.0.0' && layout !== '1.0.2' && layout !== '1.0.6') {
 		r.skip(2 * r.count(16) * boxCount * 4);
 		w.bytes(data.subarray(start, r.position));
 		return;
@@ -294,9 +375,9 @@ export function splitLevel1_5(data: Uint8Array, layout: OldLayout): LevelBlocks 
 	const texturesEnd = r.position;
 
 	splitRooms(r, geometry, dynamic, layout);
-	copyObjects(r, geometry);
+	copyObjects(r, geometry, layout);
 
-	if (layout === '1.0.2' && r.int32() !== SPR)
+	if ((layout === '1.0.0' || layout === '1.0.2') && r.int32() !== SPR)
 		throw new LevelDataError('The sprites have no SPR mark.');
 	let start = r.position;
 	r.skip(r.count() * 36); // Sprites.
@@ -315,9 +396,14 @@ export function splitLevel1_5(data: Uint8Array, layout: OldLayout): LevelBlocks 
 	copyAnimatedTextures(r, geometry);
 
 	start = r.position;
-	skipNamed(r, r.count(), 42); // Items.
-	skipNamed(r, r.count(), 30); // AI objects.
-	dynamic.bytes(data.subarray(start, r.position));
+	if (layout === '1.0.0') {
+		dynamic.bytes(turnedRecords(r, 2 + 2 + 12 + 2, 16 + 2 + 2)); // Items.
+		copyAiObjects1_0_0(r, dynamic);
+	} else {
+		skipNamed(r, r.count(), 42); // Items.
+		skipNamed(r, r.count(), 30); // AI objects.
+		dynamic.bytes(data.subarray(start, r.position));
+	}
 	dynamic.bytes(cameras);
 	copyEventSets(r, dynamic, layout);
 
