@@ -41,22 +41,29 @@ export function levelSupport(version: readonly number[]): 'as-is' | 'migrate' | 
 export interface MigratedLevel {
 	file: Blob;
 	from: LevelVersion;
-	// The layout its data had: some levels say 1.11 with 1.10's.
-	layout: '1.8' | '1.9' | '1.10' | '1.11' | OldLayout;
+	// The layout its data had: some levels say 1.11 with 1.10's, or with that of its test builds.
+	layout: '1.8' | '1.9' | '1.10' | '1.11 test build' | '1.11' | OldLayout;
 	report: MigrationReport;
 }
 
 type Layout = Exclude<MigratedLevel['layout'], OldLayout>;
+
+// The layouts of levels that say 1.10 or 1.11 but are in the container both had until 1.11's
+// last weeks, the likeliest first. Tomb Editor's test builds of 1.11 wrote 1.11's animations
+// (bb4a97555, December 2025) before its container for large levels and its flyby cameras
+// (786908870 and b42d12141, end of February 2026).
+const LAYOUTS_1_10: Layout[] = ['1.10', '1.11', '1.11 test build'];
+const LAYOUTS_1_11: Layout[] = ['1.11', '1.11 test build', '1.10'];
 
 function migrateBlocks(geometry: Uint8Array, dynamic: Uint8Array, layout: Layout, report: MigrationReport) {
 	if (layout === '1.8')
 		geometry = migrateGeometryBlock1_8(geometry);
 	if (layout === '1.8' || layout === '1.9')
 		geometry = migrateGeometryBlock1_9(geometry);
-	if (layout !== '1.11')
+	if (layout === '1.8' || layout === '1.9' || layout === '1.10')
 		geometry = migrateGeometryBlock1_10(geometry, report);
 	const migrated = migrateGeometryBlock(geometry, report);
-	// The third block didn't change from 1.8 to 1.10.
+	// The third block didn't change from 1.8 to 1.11's test builds.
 	const flybys = layout === '1.11' ? '1.11' : '1.10';
 	return { geometry: migrated.data, dynamic: migrateDynamicBlock(dynamic, migrated.materials, report, flybys) };
 }
@@ -116,9 +123,9 @@ export async function migrateLevel(file: Blob): Promise<MigratedLevel> {
 	const geometry = await readBlock(file, geometryBlock);
 	const dynamic = await readBlock(file, dynamicBlock);
 
-	// The layout its version says, else, in a 1.10 container, the other one.
+	// The layout its version says, else, in a 1.10 container, the others it may have.
 	const said: Layout = from[1] <= 8 ? '1.8' : from[1] === 9 ? '1.9' : from[1] === 10 ? '1.10' : '1.11';
-	const layouts: Layout[] = (said === '1.10' || said === '1.11') && geometryBlock.sizesSize === 8 ? [said, said === '1.10' ? '1.11' : '1.10'] : [said];
+	const layouts: Layout[] = (said === '1.10' || said === '1.11') && geometryBlock.sizesSize === 8 ? (said === '1.10' ? LAYOUTS_1_10 : LAYOUTS_1_11) : [said];
 	let failure: unknown = null;
 	for (const layout of layouts) {
 		const report: MigrationReport = { notes: [], animations: 0, keyframes: 0, frames: 0 };
@@ -139,7 +146,7 @@ export async function migrateLevel(file: Blob): Promise<MigratedLevel> {
 		const mediaOut = layout === '1.8' || layout === '1.9' ? writeBlock(migrateMediaBlock1_9(await readBlock(file, media))) : copyBlock(file, media);
 		const parts = [header, mediaOut, writeBlock(blocks.geometry), writeBlock(blocks.dynamic)];
 		if (layout !== said)
-			report.notes.push(`The level says TombEngine ${from.join('.')} but has ${layout}'s layout.`);
+			report.notes.push(`The level says TombEngine ${from.join('.')} but has the layout of ${layout === '1.11 test build' ? 'a test build of 1.11' : layout}.`);
 		return { file: new Blob(parts), from, layout, report };
 	}
 	throw failure;

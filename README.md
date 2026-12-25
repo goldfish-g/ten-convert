@@ -29,9 +29,10 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
 - videos are made playable in every browser (below), when the package file is read;
 - every other file goes into the package as it is, read from the archive when stored.
 
-Of the 88 TEN games on TRCustoms, 86 convert: 13 made with TombEngine 2.0, 27 with 1.11,
-12 with 1.10, 10 with 1.9, 3 with 1.8, 5 with 1.7 and 16 with 1.0.2 to 1.5. One made with
-1.0.0 (levels of another kind, `.trc`) doesn't, nor one made with a test build of 1.11.
+Of the 88 TEN games on TRCustoms, 87 convert: 13 made with TombEngine 2.0, 28 with 1.11,
+12 with 1.10, 10 with 1.9, 3 with 1.8, 5 with 1.7 and 16 with 1.0.2 to 1.5. The other one,
+Arms Race (3457), plays in an engine its author changed from 1.0.0: its weapons stop time,
+freeze water, teleport Lara and lower her gravity, which no release of TombEngine does.
 
 ## Levels
 
@@ -56,8 +57,12 @@ on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.2 to 1.5 
 splits into 1.6's three blocks, in the layout of 1.0.2 to 1.0.5, 1.0.6, 1.0.7 to 1.2 or
 1.3 to 1.5, whichever walks to the end. Pathfinding zones of levels made before 1.11 get
 the amphibious group 1.11 inserted (`from-1.11.ts`), else 2.0 would read their human zones
-as amphibious ones and their flyer zones as human ones. Of the corpus' levels for
-TombEngine 1.0.2 to 1.11, all but one, made with a test build of 1.11, migrate.
+as amphibious ones and their flyer zones as human ones. All the corpus' levels for
+TombEngine 1.0.2 to 1.11 migrate.
+
+A level in the container of 1.10 is read in the layout its version says, else in the others
+that container held: some levels say 1.11 with 1.10's layout, and one was made with a test
+build of 1.11, which had 1.11's animations and still 1.10's flyby cameras.
 
 ## Videos
 
