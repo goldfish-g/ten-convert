@@ -24,6 +24,9 @@
 //   1.0.7 they are counted, and grouped skeleton, basic, water (the crocodile-like rules),
 //   human (the baddy-like rules), flyer, which is what the older ones become, Von Croy's
 //   left out (TombEngine.cs and Pathfinding.cs of Tomb Editor 1.6.3 and 1.6.4);
+// - Tomb Editor 1.5.1 to 1.6.0 gave a room without another state the flip number 0, 1.6.4 and
+//   later -1, which the engine looks for since 43a47f2dd: with any other it takes the room for
+//   a state that is off, in which Lara touches nothing (no switch, pickup or door);
 // - before 1.0.1, rooms had no names nor tags and volumes no names; items, statics and AI
 //   objects turned around the vertical axis only, and statics had no scale; and animations
 //   had TR4's speeds, forward and sideways: one at the first frame and what each frame adds,
@@ -117,6 +120,8 @@ function splitRooms(r: ByteReader, geometry: ByteWriter, dynamic: ByteWriter, la
 	const roomCount = r.count();
 	geometry.int32(roomCount);
 	dynamic.int32(roomCount);
+	const flippedRooms: number[] = [];
+	const flipNumbers: number[] = []; // Where they are written.
 	for (let i = 0; i < roomCount; i++) {
 		let start = r.position;
 		if (layout === '1.0.0') {
@@ -176,9 +181,18 @@ function splitRooms(r: ByteReader, geometry: ByteWriter, dynamic: ByteWriter, la
 			r.skip(4); // Event set.
 			volumes.bytes(data.subarray(start, r.position));
 		}
-		dynamic.bytes(r.slice(20)); // Flipped room, flags, mesh effect, reverb, flip number.
+		flippedRooms.push(r.int32());
+		dynamic.int32(flippedRooms[i]);
+		dynamic.bytes(r.slice(16)); // Flags, mesh effect, reverb, flip number.
+		flipNumbers.push(dynamic.length - 4);
 		dynamic.bytes(statics);
 		dynamic.bytes(volumes.result());
+	}
+
+	const pairedRooms = new Set(flippedRooms);
+	for (let i = 0; i < roomCount; i++) {
+		if (flippedRooms[i] < 0 && !pairedRooms.has(i))
+			dynamic.setInt32(flipNumbers[i], -1);
 	}
 
 	const floorDataCount = r.count(CUBE_COUNT_MAX);

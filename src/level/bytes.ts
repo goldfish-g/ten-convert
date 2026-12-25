@@ -117,6 +117,9 @@ export class ByteWriter {
 	uint32(value: number): void { const at = this.reserve(4); this.view.setUint32(at, value, true); }
 	float(value: number): void { const at = this.reserve(4); this.view.setFloat32(at, value, true); }
 
+	// Changes a value written before.
+	setInt32(at: number, value: number): void { this.view.setInt32(at, value, true); }
+
 	vector(values: ArrayLike<number>): void {
 		for (let i = 0; i < values.length; i++)
 			this.float(values[i]);

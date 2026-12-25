@@ -62,13 +62,15 @@ walls and floors leaning into themselves, and draw them half as bright. Games ma
 which brought ambient occlusion, have it off (`src/scripts.ts`).
 
 A level says the version of Tomb Editor that made it, which the engine's matches from 1.8
-on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.2 to 1.5 say 1.5 to
+on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.0 to 1.5 say 1.5 to
 1.7 and are one zlib stream with their sections in another order, which `from-1.5.ts`
-splits into 1.6's three blocks, in the layout of 1.0.2 to 1.0.5, 1.0.6, 1.0.7 to 1.2 or
-1.3 to 1.5, whichever walks to the end. Pathfinding zones of levels made before 1.11 get
+splits into 1.6's three blocks, in the layout of 1.0.0, 1.0.1 to 1.0.5, 1.0.6, 1.0.7 to 1.2
+or 1.3 to 1.5, whichever walks to the end. Pathfinding zones of levels made before 1.11 get
 the amphibious group 1.11 inserted (`from-1.11.ts`), else 2.0 would read their human zones
-as amphibious ones and their flyer zones as human ones. All the corpus' levels for
-TombEngine 1.0.2 to 1.11 migrate.
+as amphibious ones and their flyer zones as human ones. Rooms without a second (flipped)
+state get the flip number -1, which Tomb Editor wrote from 1.6.4 on; with the 0 of the levels
+before, 2.0 would take them for rooms that are off, where Lara touches nothing. All the
+corpus' levels for TombEngine 1.0.0 to 1.11 migrate.
 
 A level in the container of 1.10 is read in the layout its version says, else in the others
 that container held: some levels say 1.11 with 1.10's layout, and one was made with a test
