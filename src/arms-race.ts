@@ -59,6 +59,10 @@ export const ARMS_RACE_SCRIPTING = `	TEN.Flow.EnableArmsRace()
 			for name, former in pairs(TEN.Flow.RenamedTexts) do
 				strings[name] = strings[name] or strings[former]
 			end
+			-- The time of a save comes without days here.
+			for i, text in ipairs(strings.savegame_timestamp or {}) do
+				strings.savegame_timestamp[i] = text:gsub("^%%02d (%a+ %%02d:%%02d:%%02d)$", "00 %1", 1)
+			end
 			setStrings(strings)
 		end
 	end
