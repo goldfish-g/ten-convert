@@ -7,6 +7,7 @@ import { migrateGeometryBlock1_8 } from './from-1.8.ts';
 import { migrateGeometryBlock1_9, migrateMediaBlock1_9 } from './from-1.9.ts';
 import { migrateGeometryBlock1_10 } from './from-1.10.ts';
 import { migrateDynamicBlock, migrateGeometryBlock, type MigrationReport } from './from-1.11.ts';
+import { fillNormalMaps } from './normal-maps.ts';
 
 export { LevelDataError } from './bytes.ts';
 export type { MigrationReport } from './from-1.11.ts';
@@ -87,12 +88,16 @@ async function migrateOldLevel(file: Blob, container: LevelContainer): Promise<M
 			continue;
 		}
 
+		const media = await fillNormalMaps(split.media);
+		if (media.filled > 0)
+			report.notes.push('Textures without a normal map have the flat one now (Tomb Editor left it empty for TombEngine 1.0).');
+
 		// The header gains the level hash 1.6 added (to tell a changed file on a fast reload).
 		const header = new Uint8Array(HEADER_SIZE);
 		header.set(container.header.subarray(0, 12));
 		header.set(MIGRATED_VERSION, 4);
 		new DataView(header.buffer).setUint32(12, levelHash(data), true);
-		const parts = [header, writeBlock(migrateMediaBlock1_9(split.media)), writeBlock(blocks.geometry), writeBlock(blocks.dynamic)];
+		const parts = [header, writeBlock(migrateMediaBlock1_9(media.data)), writeBlock(blocks.geometry), writeBlock(blocks.dynamic)];
 		report.notes.push(`The level was laid out as those of TombEngine ${OLD_LAYOUT_RELEASES[layout]} are.`);
 		return { file: new Blob(parts), from: container.version, layout, report };
 	}
