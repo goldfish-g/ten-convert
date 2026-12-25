@@ -23,20 +23,24 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
   since the game's version without keeping the old names (`ObjID.CROSSHAIR` is
   `ObjID.CROSSHAIR_GRAPHICS`), and `Scripts/Settings.lua` gets settings it added since,
   set as that version played, and for 1.5 and earlier `Scripts/Gameflow.lua` gets
-  `Flow.Animations` and `Flow.SetAnimations`, which 1.6 made settings (`src/scripts.ts`);
+  `Flow.Animations` and `Flow.SetAnimations`, which 1.6 made settings, and the like (`src/scripts.ts`);
 - the game's shader sources are ported and compiled (below) into
   `Shaders/WebGL.tenshaders`, or left out when they are stock;
 - videos are made playable in every browser (below), when the package file is read;
 - every other file goes into the package as it is, read from the archive when stored.
 
-Of the 88 TEN games on TRCustoms, 87 convert: 13 made with TombEngine 2.0, 28 with 1.11,
-12 with 1.10, 10 with 1.9, 3 with 1.8, 5 with 1.7 and 16 with 1.0.2 to 1.5. The other one,
-Arms Race (3457), plays in an engine its author changed from 1.0.0: its weapons stop time,
-freeze water, teleport Lara and lower her gravity, which no release of TombEngine does.
+All 88 TEN games on TRCustoms convert: 13 made with TombEngine 2.0, 28 with 1.11, 12 with
+1.10, 10 with 1.9, 3 with 1.8, 5 with 1.7 and 17 with 1.0.0 to 1.5. One of these, Arms Race
+(3457), plays in a TombEngine 1.0.0 its author, JesseG (wolfcheese), changed: its weapons
+stop time, freeze water, teleport Lara and lower her gravity. What its level uses of that is
+in the web engine (`Game/ArmsRace` in TombEngine), adapted from
+<https://github.com/wolfcheese/ArmsRace>, published there in 2022 without a licence file and
+used here with credit. Only this game switches it on, by a call the converter writes into its
+`Scripts/Gameflow.lua`.
 
 ## Levels
 
-`src/level` rewrites a level of TombEngine 1.0.2 to 1.11 in the layout of 2.0, one version
+`src/level` rewrites a level of TombEngine 1.0.0 to 1.11 in the layout of 2.0, one version
 after the other (`from-1.5.ts` to `from-1.11.ts`), walking its blocks as each version's
 loader read them (`Specific/level.cpp` at that version's tag or release commit) and
 checking each walk ends where its block does. What a later version reads and an earlier one

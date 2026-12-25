@@ -310,15 +310,40 @@ export function engineOfOldLevels(stamp: readonly number[]): [number, number, nu
 	return stamp[2] >= 8 ? [1, stamp[2] - 7, 0] : stamp[2] >= 6 ? [1, 0, 8] : stamp[2] >= 4 ? [1, 0, 7] : [1, 0, 6];
 }
 
+// Flow.InvID, the inventory's own list of items (up to 1.0.1): objects' names since
+// (691be5dfd), these ones written otherwise. Only for games that name it.
+const INVENTORY_NAMES = /\bInvID\b/;
+const INVENTORY_SCRIPTING = `	if TEN.Flow.InvID == nil then
+		local renamed = { TIMEX_ITEM = "STOPWATCH_ITEM", PC_LOAD_SAVE_ITEM = "PC_SAVE_INV_ITEM" }
+		TEN.Flow.InvID = setmetatable({}, { __index = function(_, name)
+			if type(name) == "string" and name:sub(1, 2) ~= "__" then
+				return TEN.Objects.ObjID[renamed[name] or name:gsub("^EXAMINE_ITEM", "EXAMINE")]
+			end
+		end })
+	end
+`;
+
+// Arms Race (3457 on TRCustoms) plays in a TombEngine 1.0.0 its author, JesseG (wolfcheese),
+// changed (https://github.com/wolfcheese/ArmsRace). The web engine has what its level uses of
+// that behind this call, which nothing else makes. No other engine had this field of a level.
+const ARMS_RACE_FIELD = /\bloadScreenFileFR\b/;
+const ARMS_RACE_SCRIPTING = `	TEN.Flow.EnableArmsRace()
+`;
+
 // Gameflow.lua of a game of this TombEngine version, for 2.0 (unchanged from 1.6 on).
 export function migratedGameflow(script: Uint8Array, version: readonly number[]): Uint8Array<ArrayBuffer> | null {
-	const parts = LEGACY_SCRIPTING.filter(part => !before(part.upTo, version));
+	const parts = LEGACY_SCRIPTING.filter(part => !before(part.upTo, version)).map(part => part.lua);
 	if (parts.length === 0)
 		return null;
+	const text = new TextDecoder('latin1').decode(script);
+	if (INVENTORY_NAMES.test(text))
+		parts.push(INVENTORY_SCRIPTING);
+	if (ARMS_RACE_FIELD.test(text))
+		parts.push(ARMS_RACE_SCRIPTING);
 	const lua = `-- Added when this game was converted for the browser: what TombEngine ${version[0]}.${version[1]} had for
 -- this game's scripts and this one has elsewhere.
 do
-${parts.map(part => part.lua).join('')}end
+${parts.join('')}end
 
 `;
 	// After a UTF-8 byte order mark, which Lua skips only at the very start.
