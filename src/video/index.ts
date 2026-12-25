@@ -4,6 +4,11 @@
 //
 // A video already H.264 of that size in MP4 is kept as it is, one in another container is
 // rewritten as MP4 without decoding it, and any other is decoded, scaled and encoded again.
+//
+// Some videos ask for their pixels to be stretched (1280x720 stored, 1920x720 shown). The
+// Windows engine doesn't: VLC hands it the frames as stored, without the shape of their pixels
+// (vout_display_New and vmem.c). Browsers do, so these are encoded again with square pixels,
+// at the size stored.
 
 import {
 	ALL_FORMATS, BlobSource, Conversion, EncodedAudioPacketSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource,
@@ -41,7 +46,7 @@ export interface VideoPlan {
 	action: VideoAction;
 	// Why, for the notes; also the source as found.
 	reason: string;
-	// width and height: as shown (pixels made square), before rotation; coded: as stored.
+	// width and height: as browsers show it (pixels made square), before rotation; coded: as stored.
 	source: {
 		container: string; codec: string; width: number; height: number; coded: [number, number];
 		frameRate: number; duration: number; bitrate: number;
@@ -97,16 +102,18 @@ export async function planVideo(input: Input, fileSize: number): Promise<VideoPl
 	if (video.codec !== 'avc' && video.codec !== 'hevc')
 		return plan('unsupported', `its video is ${video.codec ?? 'of an unknown codec'}`);
 
-	const [width, height] = targetSize(source.width, source.height);
+	// A pixel more or less is rounding, or a video cut a little off square.
+	const stretched = Math.abs(source.width - source.coded[0]) > 1 || Math.abs(source.height - source.coded[1]) > 1;
+	const [width, height] = stretched ? targetSize(source.coded[0], source.coded[1]) : targetSize(source.width, source.height);
 	const profile = avcProfile(await video.getCodecParameterString());
 	if (video.codec === 'hevc')
 		return plan('transcode', 'HEVC', width, height);
 	if (profile === null || !PLAYABLE_AVC_PROFILES.has(profile))
 		return plan('transcode', `H.264 profile ${profile ?? 'unknown'}`, width, height);
-	// The size decoders work at, and files take, is the size stored; pixels that aren't square
-	// players stretch, as Windows does.
 	if (!fits(...source.coded))
 		return plan('transcode', `${source.coded[0]}x${source.coded[1]}`, width, height);
+	if (stretched)
+		return plan('transcode', `${source.coded[0]}x${source.coded[1]} stretched to ${source.width}x${source.height}`, width, height);
 	if (!(format.name === 'MP4' || format.name === 'mp4'))
 		return plan('remux', format.name, width, height);
 	return plan('keep', 'H.264 in MP4 within 720p', width, height);

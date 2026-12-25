@@ -77,10 +77,11 @@ play, some in Matroska, which Safari can't. `src/video/index.ts` makes them H.26
 of at most 1280x720 (or 720x1280), the sound copied as it is (AAC or MP3; other sound
 leaves the video as it is, reported):
 
-- H.264 that is stored at that size or smaller, in MP4, is kept as it is; pixels that
-  aren't square stay so, as players stretch them;
+- H.264 that is stored at that size or smaller, in MP4, is kept as it is;
 - the same in another container is written again as MP4 without decoding it;
-- any other video is decoded, scaled to fit (square pixels) and encoded again.
+- any other video is decoded, scaled to fit and encoded again;
+- so is one whose pixels aren't square, at the size it is stored: browsers would stretch it
+  (1280x720 to 1920x720 in five videos of 3913), and the Windows engine doesn't.
 
 Converted videos are named `.mp4`; the web engine finds `Intro.mkv` as `Intro.mp4`.
 
@@ -92,8 +93,8 @@ needs it. Both give the same: browsers encode at a bitrate (no more than most of
 source's), x264 at a quality. One core of WebAssembly encodes some 20 frames of 720p a
 second (x264 has no assembly there), the browser's codecs many times that.
 
-Of the 116 videos of the 88 TEN games on TRCustoms, 32 are kept, 1 rewritten as MP4 and
-83 encoded again.
+Of the 116 videos of the 88 TEN games on TRCustoms, 27 are kept, 1 rewritten as MP4 and
+88 encoded again.
 
 ## Shaders
 
