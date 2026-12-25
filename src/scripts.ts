@@ -18,6 +18,8 @@ const SETTINGS_SINCE: { since: readonly number[], lines: string[] }[] = [
 	{ since: [1, 2], lines: ['settings.Hud.targetHighlighter = false'] },
 	// The vehicles' speedometer (0e3533023, 2023-12-10).
 	{ since: [1, 3], lines: ['settings.Hud.speedometer = false'] },
+	// Ambient occlusion (b63cf527b, 2024-01-05).
+	{ since: [1, 4], lines: ['settings.Graphics.ambientOcclusion = false'] },
 	// The glow at firearms' muzzles.
 	{
 		since: [1, 9],

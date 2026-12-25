@@ -51,6 +51,12 @@ writes a level's colors halved. So does the migration, in its last step (`from-1
 which every older level goes through once: rooms' vertex colors, ambient light and lights,
 and the colors of statics and moveables, as Tomb Editor does, and no others.
 
+Levels for 1.0 also have empty places in the picture of their rooms' normal maps, where a
+texture has none; Tomb Editor writes the flat normal there since 1.1, and so does the
+migration (`normal-maps.ts`). The engine's ambient occlusion would take the empty places for
+walls and floors leaning into themselves, and draw them half as bright. Games made before 1.4,
+which brought ambient occlusion, have it off (`src/scripts.ts`).
+
 A level says the version of Tomb Editor that made it, which the engine's matches from 1.8
 on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.2 to 1.5 say 1.5 to
 1.7 and are one zlib stream with their sections in another order, which `from-1.5.ts`
