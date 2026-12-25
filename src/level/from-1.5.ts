@@ -9,7 +9,8 @@
 // and lights, floor data, objects, sprites, boxes, mirrors, animated textures; rooms' names,
 // tags, ambient light, flags, statics and volumes, items, AI objects, cameras, sound sources,
 // event sets. The records kept their bytes, but:
-// - animation commands, int16 up to 1.5, are int32 in 1.6;
+// - animation commands, int16 up to 1.5, are int32 in 1.6, and the place a sound plays in,
+//   up to then the top four bits of its number, follows it as a value of its own;
 // - each event says whether it is enabled (1.6): all were;
 // - mirrors came (1.6): none.
 // Earlier layouts differ more:
@@ -53,6 +54,17 @@ export interface LevelBlocks {
 const OLD_ZONE_GROUPS = 6;
 const ZONES_FROM_OLD = [0, 1, 2, 3, 5];
 const SPR = 0x00525053;
+
+// An animation of the second block: 17 values, the last two its commands' count and index.
+const ANIMATION_SIZE = 68;
+const COMMAND_COUNT_OFFSET = 60;
+const COMMAND_INDEX_OFFSET = 64;
+
+// Integers after each command type (AnimCommandType) up to 1.5: 1.6's, but for the sound's.
+const COMMAND_ARGUMENTS = [0, 3, 2, 0, 0, 2, 2, 1];
+const SOUND_EFFECT = 5;
+const SOUND_ID_MASK = 0x0fff;
+const SOUND_PLACES = new Map([[0x4000, 1], [0x8000, 2], [0x1000, 3], [0x2000, 4]]); // Land, water, swamp, underwater; else always.
 const FULL_SCALE = new Uint8Array(new Float32Array([1]).buffer);
 
 // Named records of 1.0.0 (their bytes up to an angle around the vertical axis, and from there
@@ -218,7 +230,46 @@ function copyAnimations1_0_0(r: ByteReader, w: ByteWriter): void {
 	}
 }
 
-// Objects, their commands made int32.
+// The commands of the animations written before, each animation's after the other's.
+function copyCommands(r: ByteReader, w: ByteWriter, animationsAt: number): void {
+	const written = w.result();
+	const view = new DataView(written.buffer, written.byteOffset, written.length);
+	const animations: number[][] = [];
+	for (let i = 0; i < view.getInt32(animationsAt, true); i++) {
+		const at = animationsAt + 4 + i * ANIMATION_SIZE;
+		animations.push([at, view.getInt32(at + COMMAND_COUNT_OFFSET, true), view.getInt32(at + COMMAND_INDEX_OFFSET, true)]);
+	}
+
+	const oldCount = r.count(CUBE_COUNT_MAX);
+	const old = new DataView(r.bytes.buffer, r.bytes.byteOffset + r.position, oldCount * 2);
+	r.skip(oldCount * 2);
+
+	const commands: number[] = [];
+	for (const [at, count, index] of animations) {
+		w.setInt32(at + COMMAND_INDEX_OFFSET, commands.length);
+		let copied = 0;
+		for (let from = index; copied < count && from >= 0 && from < oldCount; copied++) {
+			const type = old.getInt16(from++ * 2, true);
+			const argumentCount = COMMAND_ARGUMENTS[type] ?? 0;
+			if (from + argumentCount > oldCount)
+				break;
+			commands.push(type);
+			for (let i = 0; i < argumentCount; i++)
+				commands.push(old.getInt16(from++ * 2, true));
+			if (type === SOUND_EFFECT) {
+				const sound = commands.pop()! & 0xffff;
+				commands.push(sound & SOUND_ID_MASK, SOUND_PLACES.get(sound & ~SOUND_ID_MASK) ?? 0);
+			}
+		}
+		w.setInt32(at + COMMAND_COUNT_OFFSET, copied);
+	}
+
+	w.int32(commands.length);
+	for (const command of commands)
+		w.int32(command);
+}
+
+// Objects, their commands made 1.6's.
 function copyObjects(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
 	const data = r.bytes;
 	let start = r.position;
@@ -229,21 +280,20 @@ function copyObjects(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
 		r.skip(vertexCount * 40); // Positions, colors, effects, bones.
 		skipBuckets(r, true);
 	}
+	w.bytes(data.subarray(start, r.position));
+
+	const animationsAt = w.length;
+	start = r.position;
 	if (layout === '1.0.0') {
-		w.bytes(data.subarray(start, r.position));
 		copyAnimations1_0_0(r, w);
 		start = r.position;
 	} else {
-		r.skip(r.count() * 68); // Animations.
+		r.skip(r.count() * ANIMATION_SIZE);
 	}
 	r.skip(r.count() * 12); // State dispatches.
 	r.skip(r.count() * 16); // Their frame ranges.
 	w.bytes(data.subarray(start, r.position));
-
-	const commandCount = r.count(CUBE_COUNT_MAX);
-	w.int32(commandCount);
-	for (let i = 0; i < commandCount; i++)
-		w.int32(r.int16());
+	copyCommands(r, w, animationsAt);
 
 	start = r.position;
 	r.skip(r.count() * 4); // Bones.
