@@ -5,6 +5,7 @@
 // most files go into the package unchanged.
 
 import { LevelDataError, levelSupport, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
+import { armsRaceTexts, isArmsRace } from './arms-race.ts';
 import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
 import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
@@ -331,10 +332,17 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 			packageFiles.push(file);
 
 		const flowIndex = packageFiles.findIndex(file => file.path.toLowerCase() === 'scripts/gameflow.lua');
-		const flow = migratedGameflow(new Uint8Array(await (await packageFiles[flowIndex].read()).arrayBuffer()), engineVersion);
+		const ownFlow = new Uint8Array(await (await packageFiles[flowIndex].read()).arrayBuffer());
+		const flow = migratedGameflow(ownFlow, engineVersion);
 		if (flow !== null) {
 			const flowBlob = new Blob([flow]);
 			packageFiles[flowIndex] = { path: packageFiles[flowIndex].path, size: flowBlob.size, video: false, read: async () => flowBlob };
+		}
+
+		const textIndex = packageFiles.findIndex(file => file.path.toLowerCase() === 'scripts/strings.lua');
+		if (textIndex >= 0 && isArmsRace(new TextDecoder('latin1').decode(ownFlow))) {
+			const texts = new Blob([armsRaceTexts(new Uint8Array(await (await packageFiles[textIndex].read()).arrayBuffer()))]);
+			packageFiles[textIndex] = { path: packageFiles[textIndex].path, size: texts.size, video: false, read: async () => texts };
 		}
 	}
 

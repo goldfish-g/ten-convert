@@ -9,6 +9,8 @@
 // Games of 1.5 and earlier also get, first in Gameflow.lua, what their scripts called that
 // 2.0 has elsewhere (Flow.SetAnimations, Misc...).
 
+import { ARMS_RACE_SCRIPTING, isArmsRace } from './arms-race.ts';
+
 // Settings for what TombEngine brought in a version with defaults that play otherwise than
 // before it, set as games of earlier versions played: by the version that brought them.
 const SETTINGS_SINCE: { since: readonly number[], lines: string[] }[] = [
@@ -323,13 +325,6 @@ const INVENTORY_SCRIPTING = `	if TEN.Flow.InvID == nil then
 	end
 `;
 
-// Arms Race (3457 on TRCustoms) plays in a TombEngine 1.0.0 its author, JesseG (wolfcheese),
-// changed (https://github.com/wolfcheese/ArmsRace). The web engine has what its level uses of
-// that behind this call, which nothing else makes. No other engine had this field of a level.
-const ARMS_RACE_FIELD = /\bloadScreenFileFR\b/;
-const ARMS_RACE_SCRIPTING = `	TEN.Flow.EnableArmsRace()
-`;
-
 // Gameflow.lua of a game of this TombEngine version, for 2.0 (unchanged from 1.6 on).
 export function migratedGameflow(script: Uint8Array, version: readonly number[]): Uint8Array<ArrayBuffer> | null {
 	const parts = LEGACY_SCRIPTING.filter(part => !before(part.upTo, version)).map(part => part.lua);
@@ -338,7 +333,7 @@ export function migratedGameflow(script: Uint8Array, version: readonly number[])
 	const text = new TextDecoder('latin1').decode(script);
 	if (INVENTORY_NAMES.test(text))
 		parts.push(INVENTORY_SCRIPTING);
-	if (ARMS_RACE_FIELD.test(text))
+	if (isArmsRace(text))
 		parts.push(ARMS_RACE_SCRIPTING);
 	const lua = `-- Added when this game was converted for the browser: what TombEngine ${version[0]}.${version[1]} had for
 -- this game's scripts and this one has elsewhere.
