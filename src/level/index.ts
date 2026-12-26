@@ -11,11 +11,13 @@ import { fillNormalMaps } from './normal-maps.ts';
 
 export { LevelDataError } from './bytes.ts';
 export type { MigrationReport } from './from-1.11.ts';
+export { kindFromHead as containerFromHead, HEAD_SIZE as LEVEL_HEAD_SIZE } from './container.ts';
 
 // The version migrated levels say they were made for.
 const MIGRATED_VERSION: LevelVersion = [2, 0, 2, 0];
 
-// How a level can be migrated, from its container alone (a few bytes read): from the three
+// How a level can be migrated, from its container alone (a few bytes, but from all over the
+// file; containerFromHead mostly knows from the first ones): from the three
 // blocks of 1.6 and later, the one of 1.5 and earlier ('single'), or not (null).
 export async function migratableContainer(file: Blob): Promise<'blocks' | 'single' | null> {
 	try {

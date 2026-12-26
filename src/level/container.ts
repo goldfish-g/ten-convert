@@ -78,6 +78,33 @@ async function singleBlock(file: Blob): Promise<Block | null> {
 	return { offset: OLD_HEADER_SIZE, size: 8 + compressedSize, uncompressedSize, sizesSize: 8, zlib: true };
 }
 
+// Bytes a level starts with that kindFromHead looks at: its header, and the sizes and first bytes
+// of its first block.
+export const HEAD_SIZE = 64;
+
+// What openContainer would find, from a level's first bytes and its size: the three blocks of 1.6
+// and later, or the one of 1.5 and earlier. Null where they don't tell. Only the first of the
+// blocks is seen, so whether the others fit shows when the level is read.
+export function kindFromHead(head: Uint8Array, fileSize: number): 'blocks' | 'single' | null {
+	if (head.length < HEAD_SIZE || head[0] !== 0x54 || head[1] !== 0x45 || head[2] !== 0x4e)
+		return null;
+	const view = new DataView(head.buffer, head.byteOffset, head.length);
+	const isZlib = (at: number) => (head[at] & 0x0f) === 8 && ((head[at] << 8) | head[at + 1]) % 31 === 0;
+
+	// The one block ends where the file does.
+	if (view.getInt32(12, true) > 0 && view.getInt32(16, true) > 0 && 12 + 8 + view.getInt32(16, true) === fileSize && isZlib(20))
+		return 'single';
+
+	const fits = (sizesSize: number, uncompressed: number, compressed: number) =>
+		uncompressed > 0 && compressed > 0 && HEADER_SIZE + sizesSize + compressed < fileSize;
+	if (fits(16, Number(view.getBigInt64(16, true)), Number(view.getBigInt64(24, true))))
+		return 'blocks';
+	const zlibVersion = head[4] === 1 && head[5] <= 9;
+	if (fits(8, view.getInt32(16, true), view.getInt32(20, true)) && (!zlibVersion || isZlib(24)))
+		return 'blocks';
+	return null;
+}
+
 // Reads the header and finds the blocks of a level, by their layout rather than the version
 // the header gives (some levels say 1.11 in a 1.10 container, some 1.6 in a 1.5 one).
 export async function openContainer(file: Blob): Promise<LevelContainer> {
