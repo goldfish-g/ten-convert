@@ -139,9 +139,12 @@ shaders do.
 
 `src/shaders/index.ts` (`buildGameShaders`) does both.
 
-`data/shader-history.json.gz` (280 KB) holds what porting needs: each shader file of the
+`data/shader-history.json.gz` (300 KB) holds what porting needs: each shader file of the
 engine, with every version of every name it had on any branch, and a hash of every
-shader file TombEngine ever shipped.
+shader file TombEngine ever shipped. A game with shaders of its own holds a compiled copy of
+all of them: a change to the engine's reaches it once this file is made anew and the game is
+converted again. An array given to a function is copied by glslang's code, and nothing takes the
+copies out again: read constant arrays where they are.
 
 ## Building
 
