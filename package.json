@@ -1,7 +1,14 @@
 {
   "name": "ten-convert",
+  "version": "1.0.0",
+  "description": "Converts games made with TombEngine to play in the browser",
+  "license": "GPL-3.0-only",
+  "repository": "github:goldfish-g/ten-convert",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "mediabunny": "1.66.3"
   }
