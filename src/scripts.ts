@@ -7,9 +7,11 @@
 // those standing for things the game's version didn't have are set as it played, after the
 // game's own Settings.lua has given its settings (Scripts/Settings.lua of 2.0.2).
 // Games of 1.5 and earlier also get, first in Gameflow.lua, what their scripts called that
-// 2.0 has elsewhere (Flow.SetAnimations, Misc...).
+// 2.0 has elsewhere (Flow.SetAnimations, Misc...). And every game before 2.0 gets
+// there the menus' texts it lacks (menu-texts.ts).
 
 import { ARMS_RACE_SCRIPTING, isArmsRace } from './arms-race.ts';
+import { menuTextsScripting } from './menu-texts.ts';
 
 // Settings for what TombEngine brought in a version with defaults that play otherwise than
 // before it, set as games of earlier versions played: by the version that brought them.
@@ -325,18 +327,20 @@ const INVENTORY_SCRIPTING = `	if TEN.Flow.InvID == nil then
 	end
 `;
 
-// Gameflow.lua of a game of this TombEngine version, for 2.0 (unchanged from 1.6 on).
+// Gameflow.lua of a game of this TombEngine version, for 2.0 (null from 2.0 on: unchanged).
 export function migratedGameflow(script: Uint8Array, version: readonly number[]): Uint8Array<ArrayBuffer> | null {
-	const parts = LEGACY_SCRIPTING.filter(part => !before(part.upTo, version)).map(part => part.lua);
-	if (parts.length === 0)
+	if (!before(version, [2, 0]))
 		return null;
+	const parts = LEGACY_SCRIPTING.filter(part => !before(part.upTo, version)).map(part => part.lua);
+	// No name changed after 1.1.
+	parts.push(menuTextsScripting(before(version, [1, 2])));
 	const text = new TextDecoder('latin1').decode(script);
 	if (INVENTORY_NAMES.test(text))
 		parts.push(INVENTORY_SCRIPTING);
 	if (isArmsRace(text))
 		parts.push(ARMS_RACE_SCRIPTING);
 	const lua = `-- Added when this game was converted for the browser: what TombEngine ${version[0]}.${version[1]} had for
--- this game's scripts and this one has elsewhere.
+-- this game's scripts and this one has elsewhere, and texts of this one's menus.
 do
 ${parts.join('')}end
 

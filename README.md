@@ -24,6 +24,10 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
   `ObjID.CROSSHAIR_GRAPHICS`), and `Scripts/Settings.lua` gets settings it added since,
   set as that version played, and for 1.5 and earlier `Scripts/Gameflow.lua` gets
   `Flow.Animations` and `Flow.SetAnimations`, which 1.6 made settings, and the like (`src/scripts.ts`);
+- games before 2.0 also get, there, the texts of the menus they lack, whose names the menus
+  would show: the game's own under the name 1.0 and 1.1 had for it, else the engine's
+  (`src/menu-texts.ts`). A game's own texts stay as they are, but for the days up to 1.5 had
+  before the hours of a save's time, which are written out as 00;
 - the game's shader sources are ported and compiled (below) into
   `Shaders/WebGL.tenshaders`, or left out when they are stock;
 - videos are made playable in every browser (below), when the package file is read;
