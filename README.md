@@ -43,9 +43,10 @@ for (const file of game.files)
 `files` lists the archive: each file's `path`, `size` and `read()`, which gives a Blob, and
 where the archive can give a file's first bytes without unpacking the rest, `head(bytes)`: the
 largest games then start up to a minute sooner. A game reaches two gigabytes, so a file is
-read, and converted, only when it is asked for. The three functions load the parts most games do not need: the shader history (`data/`), the shader
-compiler and the video converter (`wasm/`). `test/convert-game.ts` shows how. A game that
-cannot be played throws `UnplayableGameError`, with the reason.
+read, and converted, only when it is asked for. The three functions load the parts most games
+do not need: the shader history (`data/`), the shader compiler and the video converter
+(`wasm/`). `test/convert-game.ts` shows how. A game that cannot be played throws
+`UnplayableGameError`, with the reason.
 
 The `version` in `package.json` is raised with each change to what the converter makes, so an
 app can offer to convert again what an older one made.
