@@ -32,7 +32,9 @@
 //   objects turned around the vertical axis only, and statics had no scale; and animations
 //   had TR4's speeds, forward and sideways: one at the first frame and what each frame adds,
 //   in 65536ths, where 1.0.1 has the speeds (sideways, down, forward) the animation starts
-//   and ends with, reached one frame past its last (Game/animation.cpp of both).
+//   and ends with, reached one frame past its last (Game/animation.cpp of both);
+// - up to 1.0.6 a wall switch with OCB 3 or 4 (a large or giant button) could be pushed only at
+//   rest in state 0, pressed it was in 1; since 1.0.7 (fface0419) only the other way round.
 
 import { ByteReader, ByteWriter, LevelDataError } from './bytes.ts';
 
@@ -50,15 +52,31 @@ export interface LevelBlocks {
 	dynamic: Uint8Array;
 }
 
+// Where parts of the second block were written.
+interface ObjectPlaces {
+	animations: number;
+	dispatches: number;
+	models: number;
+}
+
 // TR4's zone groups of 1.0.2's levels, for each of 1.0.7's: skeleton, basic, water, human, flyer.
 const OLD_ZONE_GROUPS = 6;
 const ZONES_FROM_OLD = [0, 1, 2, 3, 5];
 const SPR = 0x00525053;
 
-// An animation of the second block: 17 values, the last two its commands' count and index.
+// An animation of the second block: 17 values, the last four its state dispatches' count and
+// index and its commands'.
 const ANIMATION_SIZE = 68;
+const STATE_OFFSET = 8;
+const DISPATCH_COUNT_OFFSET = 52;
+const DISPATCH_INDEX_OFFSET = 56;
 const COMMAND_COUNT_OFFSET = 60;
 const COMMAND_INDEX_OFFSET = 64;
+const DISPATCH_SIZE = 12; // State, count and index of its frame ranges.
+const MODEL_SIZE = 24;
+const MODEL_ANIMATION_OFFSET = 20;
+const ITEM_SIZE = 42; // Without the name.
+const ITEM_OCB_OFFSET = 38;
 
 // Integers after each command type (AnimCommandType) up to 1.5: 1.6's, but for the sound's.
 const COMMAND_ARGUMENTS = [0, 3, 2, 0, 0, 2, 2, 1];
@@ -86,6 +104,11 @@ function turnedRecords(r: ByteReader, before: number, after: number, added = new
 	}
 	return w.result();
 }
+
+// Wall switches (ID_SWITCH_TYPE1 to 16), and the OCBs that make one a large or giant button.
+const FIRST_WALL_SWITCH = 800;
+const LAST_WALL_SWITCH = 815;
+const BUTTON_OCBS = [3, 4];
 
 function skipNamed(r: ByteReader, count: number, fixedSize: number): void {
 	for (let i = 0; i < count; i++) {
@@ -270,7 +293,7 @@ function copyCommands(r: ByteReader, w: ByteWriter, animationsAt: number): void 
 }
 
 // Objects, their commands made 1.6's.
-function copyObjects(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
+function copyObjects(r: ByteReader, w: ByteWriter, layout: OldLayout): ObjectPlaces {
 	const data = r.bytes;
 	let start = r.position;
 	const meshCount = r.count();
@@ -290,7 +313,8 @@ function copyObjects(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
 	} else {
 		r.skip(r.count() * ANIMATION_SIZE);
 	}
-	r.skip(r.count() * 12); // State dispatches.
+	const dispatchesAt = w.length + r.position - start;
+	r.skip(r.count() * DISPATCH_SIZE);
 	r.skip(r.count() * 16); // Their frame ranges.
 	w.bytes(data.subarray(start, r.position));
 	copyCommands(r, w, animationsAt);
@@ -305,9 +329,62 @@ function copyObjects(r: ByteReader, w: ByteWriter, layout: OldLayout): void {
 			throw new LevelDataError(`A keyframe has ${angleCount} angles.`);
 		r.skip(angleCount * 16);
 	}
-	r.skip(r.count() * 24); // Models.
+	const modelsAt = w.length + r.position - start;
+	r.skip(r.count() * MODEL_SIZE);
 	r.skip(r.count() * 38); // Statics.
 	w.bytes(data.subarray(start, r.position));
+	return { animations: animationsAt, dispatches: dispatchesAt, models: modelsAt };
+}
+
+// Items, and which of them are large or giant buttons, as object numbers.
+function copyItems(r: ByteReader, w: ByteWriter): Set<number> {
+	const buttons = new Set<number>();
+	const start = r.position;
+	const view = new DataView(r.bytes.buffer, r.bytes.byteOffset, r.bytes.length);
+	const itemCount = r.count();
+	for (let i = 0; i < itemCount; i++) {
+		const object = view.getInt16(r.position, true);
+		const ocb = view.getInt16(r.position + ITEM_OCB_OFFSET, true);
+		if (object >= FIRST_WALL_SWITCH && object <= LAST_WALL_SWITCH && BUTTON_OCBS.includes(ocb))
+			buttons.add(object);
+		r.skip(ITEM_SIZE);
+		r.skipString(); // Name.
+	}
+	w.bytes(r.bytes.subarray(start, r.position));
+	return buttons;
+}
+
+// Swaps states 0 and 1 of buttons that rest in 0.
+function turnButtons(w: ByteWriter, places: ObjectPlaces, buttons: Set<number>): void {
+	const written = w.result();
+	const view = new DataView(written.buffer, written.byteOffset, written.length);
+	const value = (at: number) => view.getInt32(at, true);
+	const swap = (at: number) => {
+		if (value(at) === 0 || value(at) === 1)
+			w.setInt32(at, 1 - value(at));
+	};
+
+	const models: { object: number, firstAnimation: number }[] = [];
+	for (let i = 0; i < value(places.models); i++) {
+		const at = places.models + 4 + i * MODEL_SIZE;
+		models.push({ object: value(at), firstAnimation: value(at + MODEL_ANIMATION_OFFSET) });
+	}
+	const animationCount = value(places.animations);
+	for (const { object, firstAnimation } of models) {
+		if (!buttons.has(object) || firstAnimation < 0 || firstAnimation >= animationCount)
+			continue;
+		const animationAt = (index: number) => places.animations + 4 + index * ANIMATION_SIZE;
+		if (value(animationAt(firstAnimation) + STATE_OFFSET) !== 0)
+			continue;
+		const end = Math.min(animationCount, ...models.map(model => model.firstAnimation).filter(first => first > firstAnimation));
+		for (let i = firstAnimation; i < end; i++) {
+			const at = animationAt(i);
+			swap(at + STATE_OFFSET);
+			const firstDispatch = value(at + DISPATCH_INDEX_OFFSET);
+			for (let j = 0; j < value(at + DISPATCH_COUNT_OFFSET); j++)
+				swap(places.dispatches + 4 + (firstDispatch + j) * DISPATCH_SIZE);
+		}
+	}
 }
 
 // The AI objects of 1.0.0, whose angle came after their flags.
@@ -439,7 +516,7 @@ export function splitLevel1_5(data: Uint8Array, layout: OldLayout): LevelBlocks 
 	const texturesEnd = r.position;
 
 	splitRooms(r, geometry, dynamic, layout);
-	copyObjects(r, geometry, layout);
+	const places = copyObjects(r, geometry, layout);
 
 	if ((layout === '1.0.0' || layout === '1.0.2') && r.int32() !== SPR)
 		throw new LevelDataError('The sprites have no SPR mark.');
@@ -459,12 +536,15 @@ export function splitLevel1_5(data: Uint8Array, layout: OldLayout): LevelBlocks 
 	geometry.int32(0); // Mirrors.
 	copyAnimatedTextures(r, geometry);
 
-	start = r.position;
 	if (layout === '1.0.0') {
+		// Arms Race, the one game of this layout, has no large or giant buttons.
 		dynamic.bytes(turnedRecords(r, 2 + 2 + 12 + 2, 16 + 2 + 2)); // Items.
 		copyAiObjects1_0_0(r, dynamic);
 	} else {
-		skipNamed(r, r.count(), 42); // Items.
+		const buttons = copyItems(r, dynamic);
+		if (layout === '1.0.2' || layout === '1.0.6')
+			turnButtons(geometry, places, buttons);
+		start = r.position;
 		skipNamed(r, r.count(), 30); // AI objects.
 		dynamic.bytes(data.subarray(start, r.position));
 	}

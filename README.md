@@ -69,7 +69,9 @@ or 1.3 to 1.5, whichever walks to the end. Pathfinding zones of levels made befo
 the amphibious group 1.11 inserted (`from-1.11.ts`), else 2.0 would read their human zones
 as amphibious ones and their flyer zones as human ones. Rooms without a second (flipped)
 state get the flip number -1, which Tomb Editor wrote from 1.6.4 on; with the 0 of the levels
-before, 2.0 would take them for rooms that are off, where Lara touches nothing. All the
+before, 2.0 would take them for rooms that are off, where Lara touches nothing. Large and giant
+buttons on walls (OCB 3 and 4) of levels made before 1.0.7 get their states at rest and pressed
+swapped: 1.0.7 turned round in which of the two they can be pushed. All the
 corpus' levels for TombEngine 1.0.0 to 1.11 migrate.
 
 A level in the container of 1.10 is read in the layout its version says, else in the others
