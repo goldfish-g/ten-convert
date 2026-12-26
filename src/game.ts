@@ -4,7 +4,7 @@
 // lists them: games reach two gigabytes, which can't be held in a phone's memory, and
 // most files go into the package unchanged.
 
-import { LevelDataError, levelSupport, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
+import { containerFromHead, LEVEL_HEAD_SIZE, LevelDataError, levelSupport, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
 import { armsRaceTexts, isArmsRace } from './arms-race.ts';
 import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
@@ -17,6 +17,8 @@ export interface GameFile {
 	path: string;
 	size: number;
 	read(): Promise<Blob>;
+	// Its first bytes alone, from archive readers that can give them without unpacking the rest.
+	head?(bytes: number): Promise<Blob>;
 }
 
 export interface PackageFile extends GameFile {
@@ -94,9 +96,14 @@ function findRoot(files: GameFile[]): string {
 	return roots.sort((a, b) => levelCount(b) - levelCount(a) || a.length - b.length)[0];
 }
 
-// TombEngine version of a level file, from its header: "TEN", then the version's bytes.
-async function levelVersion(file: GameFile): Promise<[number, number, number] | null> {
-	const head = new Uint8Array(await (await file.read()).slice(0, 8).arrayBuffer());
+// What a level file starts with. Unpacking all of it for that takes seconds for a large level.
+async function levelHead(file: GameFile): Promise<Uint8Array> {
+	const head = file.head !== undefined ? await file.head(LEVEL_HEAD_SIZE) : (await file.read()).slice(0, LEVEL_HEAD_SIZE);
+	return new Uint8Array(await head.arrayBuffer());
+}
+
+// TombEngine version of a level, from its header: "TEN", then the version's bytes.
+function levelVersion(head: Uint8Array): [number, number, number] | null {
 	if (head.length < 8 || head[0] !== 0x54 || head[1] !== 0x45 || head[2] !== 0x4e)
 		return null;
 	return [head[4], head[5], head[6]];
@@ -214,7 +221,8 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	const tooOld: string[] = [];
 	const toMigrate = new Map<string, string>();
 	for (const level of levels) {
-		const version = await levelVersion(level);
+		const head = await levelHead(level);
+		const version = levelVersion(head);
 		if (version === null) {
 			tooOld.push(`${level.path} (an early TombEngine format)`);
 			continue;
@@ -222,7 +230,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		if (newer(version, newest))
 			newest = version;
 		const support = levelSupport(version);
-		const container = support === 'migrate' ? await migratableContainer(await level.read()) : null;
+		const container = support === 'migrate' ? containerFromHead(head, level.size) ?? await migratableContainer(await level.read()) : null;
 		const laidOut = support === 'as-is' || container === 'blocks';
 		if (laidOut && newer(version, newestLaidOut))
 			newestLaidOut = version;

@@ -40,9 +40,10 @@ for (const file of game.files)
     await store(file.path, await file.read());
 ```
 
-`files` lists the archive: each file's `path`, `size` and `read()`, which gives a Blob. A game
-reaches two gigabytes, so a file is read, and converted, only when it is asked for. The three
-functions load the parts most games do not need: the shader history (`data/`), the shader
+`files` lists the archive: each file's `path`, `size` and `read()`, which gives a Blob, and
+where the archive can give a file's first bytes without unpacking the rest, `head(bytes)`: the
+largest games then start up to a minute sooner. A game reaches two gigabytes, so a file is
+read, and converted, only when it is asked for. The three functions load the parts most games do not need: the shader history (`data/`), the shader
 compiler and the video converter (`wasm/`). `test/convert-game.ts` shows how. A game that
 cannot be played throws `UnplayableGameError`, with the reason.
 
@@ -58,6 +59,7 @@ The tests run on games and levels of your own, as none are kept here:
 | `node test/convert-corpus.ts wasm/tenshaderc.mjs <folder>` | Converts every archive of a folder and reports one line a game |
 | `node test/migrate-corpus.ts <archive.zip ...>` | Brings every older level of the archives to 2.0 |
 | `node test/migrate-level.ts <level.ten> [out.ten]` | Brings one level to 2.0 |
+| `node test/level-heads.ts <archive.zip ...>` | Checks that the first bytes of each level tell what the whole one does |
 | `node test/convert-video.ts wasm/tenvideo.mjs <video or archive.zip ...> [--plan]` | Converts videos, or only says what each needs |
 | `node test/port-shaders.ts <games' shader folders> <the engine's> <out>` | Carries edited shaders over and reports each edit |
 | `node test/compile-shaders.ts wasm/tenshaderc.mjs <folder> <out>` | Compiles a folder of shaders |

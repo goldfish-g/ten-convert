@@ -68,18 +68,36 @@ export async function readZip(path: string): Promise<GameFile[]> {
 			continue;
 
 		const entry = { local, compressed, method };
+		// The file's bytes as the archive holds them.
+		const packed = async () => {
+			const header = await view(blob, entry.local, entry.local + 30);
+			const start = entry.local + 30 + header.getUint16(26, true) + header.getUint16(28, true);
+			if (entry.method !== 0 && entry.method !== 8)
+				throw new Error(`${name}: zip method ${entry.method} isn't read by the tests`);
+			return blob.slice(start, start + entry.compressed);
+		};
 		files.push({
 			path: name.replace(/\\/g, '/'),
 			size: length,
 			read: async () => {
-				const header = await view(blob, entry.local, entry.local + 30);
-				const start = entry.local + 30 + header.getUint16(26, true) + header.getUint16(28, true);
-				const data = blob.slice(start, start + entry.compressed);
+				const data = await packed();
 				if (entry.method === 0)
 					return data;
-				if (entry.method !== 8)
-					throw new Error(`${name}: zip method ${entry.method} isn't read by the tests`);
 				return new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+			},
+			head: async bytes => {
+				const data = await packed();
+				if (entry.method === 0)
+					return data.slice(0, bytes);
+				const chunks: Uint8Array<ArrayBuffer>[] = [];
+				let read = 0;
+				for await (const chunk of data.stream().pipeThrough(new DecompressionStream('deflate-raw')) as unknown as AsyncIterable<Uint8Array<ArrayBuffer>>) {
+					chunks.push(chunk);
+					read += chunk.length;
+					if (read >= bytes)
+						break;
+				}
+				return new Blob(chunks).slice(0, bytes);
 			},
 		});
 	}
