@@ -1,5 +1,5 @@
-// Converts a game's archive as the page would, and writes the package as a game of the
-// test platform (ten-web): <out>/Engine/... and <out>/web-files.json. Without <out> it
+// Converts a game's archive as the page would, and writes the package: the game to
+// <out>/Engine/... and the list of its files to <out>/web-files.json. Without <out> it
 // only reports. Videos are converted as they are written, in WebAssembly (Node has no
 // WebCodecs). --no-videos leaves videos out (smoke tests of levels and scripts).
 //

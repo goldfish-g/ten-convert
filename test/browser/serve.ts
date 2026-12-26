@@ -6,7 +6,7 @@
 // With --uploads, PUT /upload/<name> saves the body there, so results made in a browser can
 // be checked with other tools.
 //
-// e.g. node test/browser/serve.ts 5193 /=. /games=../.build/games /tenvideo=../.build/tenvideo
+// e.g. node test/browser/serve.ts 5193 /=. /tenvideo=wasm /games=<folder>
 
 import { createReadStream, createWriteStream, mkdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
