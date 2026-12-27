@@ -10,7 +10,8 @@ It takes a game's archive as its author published it and gives the files the web
 - **Scripts** get the names and settings TombEngine changed since.
 - **Shaders** an author edited are carried over to the web build's shaders.
 - **Videos** become H.264 in MP4, at most 1280x720, which every browser plays.
-- What only Windows uses is left out. Everything else stays as it is.
+- What only Windows uses is left out. Everything else stays as it is, the author's readme and
+  other documents included, which the page can show to the player (`game.documents`).
 
 It runs in the browser, on the player's own device, and in Node for tests.
 [How it works](docs/how-it-works.md) has the details.
@@ -48,15 +49,18 @@ do not need: the shader history (`data/`), the shader compiler and the video con
 (`wasm/`). `test/convert-game.ts` shows how. A game that cannot be played throws
 `UnplayableGameError`, with the reason.
 
-The `version` in `package.json` is raised with each change to what the converter makes, so an
-app can offer to convert again what an older one made.
+The `version` in `package.json` is raised with each change to what the converter makes, and
+`src/changes.ts` says which games gain from it. An app that keeps `version` and `game.traits`
+with a game can so offer to convert it again when that makes it better, and only then:
+`gainsFrom(version, traits)`.
 
 ## Testing it
 
-The tests run on games and levels of your own, as none are kept here:
+All but the first test run on games and levels of your own, as none are kept here:
 
 | | |
 |---|---|
+| `node --test test/unit.test.ts` | What needs no game |
 | `node test/convert-corpus.ts wasm/tenshaderc.mjs <folder>` | Converts every archive of a folder and reports one line a game |
 | `node test/migrate-corpus.ts <archive.zip ...>` | Brings every older level of the archives to 2.0 |
 | `node test/migrate-level.ts <level.ten> [out.ten]` | Brings one level to 2.0 |

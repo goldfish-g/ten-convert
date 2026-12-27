@@ -32,6 +32,10 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
 - the game's shader sources are ported and compiled (below) into
   `Shaders/WebGL.tenshaders`, or left out when they are stock;
 - videos are made playable in every browser (below), when the package file is read;
+- the author's documents (txt, md, rtf, pdf, doc, docx, odt, html), from the game's folder and
+  from beside it, go into `Documents/`, readmes first (`src/documents.ts`): 70 games of the
+  corpus have some, and one may be passed on only with its readme. Texts in the engine's own
+  folders are none of the player's;
 - every other file goes into the package as it is, read from the archive when stored.
 
 All 88 games convert: 13 made with TombEngine 2.0, 28 with 1.11, 12 with

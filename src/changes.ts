@@ -1,0 +1,47 @@
+// What each version of the converter made better, and for which games, so that an app offers to
+// convert a game again only when it gains from it: that takes a download of up to two
+// gigabytes. This file loads nothing of the converter, for the page that lists the games.
+
+// What a conversion found in a game, to be kept with it.
+export interface GameTraits {
+	// The TombEngine versions its levels were made with.
+	levels: string[];
+	// Whether its author edited the engine's shaders.
+	shaders: boolean;
+	// What was done with its videos, each once: keep, remux, transcode, or unsupported.
+	videos: string[];
+	// Whether it brought a readme or other documents.
+	documents: boolean;
+}
+
+export interface Change {
+	// The converter's version that made it (package.json).
+	version: string;
+	what: string;
+	// Whether a game gains from it; left out, every game does.
+	concerns?(game: GameTraits): boolean;
+}
+
+// Add a line with every version that changes what the converter makes.
+export const CHANGES: Change[] = [
+	{ version: '1.1.0', what: "The author's readme and other documents are kept.", concerns: game => game.documents },
+];
+
+// Below 0 when version a is older than b.
+export function compareVersions(a: string, b: string): number {
+	const [left, right] = [a, b].map(version => version.split('.').map(Number));
+	for (let i = 0; i < Math.max(left.length, right.length); i++) {
+		const difference = (left[i] ?? 0) - (right[i] ?? 0);
+		if (difference !== 0)
+			return difference;
+	}
+	return 0;
+}
+
+// Whether converting a game again would make it better, from the version that converted it and
+// what that found. A game nothing is known of counts for every change since.
+export function gainsFrom(convertedWith: string | undefined, game: GameTraits | undefined, changes = CHANGES): boolean {
+	return changes.some(change =>
+		(convertedWith === undefined || compareVersions(change.version, convertedWith) > 0) &&
+		(game === undefined || change.concerns === undefined || change.concerns(game)));
+}

@@ -6,6 +6,8 @@
 
 import { containerFromHead, LEVEL_HEAD_SIZE, LevelDataError, levelSupport, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
 import { armsRaceTexts, isArmsRace } from './arms-race.ts';
+import { compareVersions, type GameTraits } from './changes.ts';
+import { documentsOf } from './documents.ts';
 import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
 import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
@@ -55,6 +57,11 @@ export interface ConvertedGame {
 	// What the player may want to know, in sentences.
 	notes: string[];
 	shaders: FileReport[];
+	// The author's documents among the files, by path, the readme first. They are for the
+	// player to read; the engine needs none of them.
+	documents: string[];
+	// What to keep with the game, to tell later whether a newer converter makes it better.
+	traits: GameTraits;
 }
 
 // A game the web engine can't play, with the reason for the player.
@@ -220,6 +227,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	const newer = (version: number[], than: number[] | null) => than === null || version[0] * 65536 + version[1] * 256 + version[2] > than[0] * 65536 + than[1] * 256 + than[2];
 	const tooOld: string[] = [];
 	const toMigrate = new Map<string, string>();
+	const levelVersions = new Set<string>();
 	for (const level of levels) {
 		const head = await levelHead(level);
 		const version = levelVersion(head);
@@ -227,6 +235,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 			tooOld.push(`${level.path} (an early TombEngine format)`);
 			continue;
 		}
+		levelVersions.add(versionText(version));
 		if (newer(version, newest))
 			newest = version;
 		const support = levelSupport(version);
@@ -246,6 +255,9 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 			tooOld.slice(0, 3).join(', ') + (tooOld.length > 3 ? ` and ${tooOld.length - 3} more` : '') + '.');
 	}
 
+	const documents = documentsOf(files, root);
+	const documentPaths = new Set([...documents.values()].map(file => file.path));
+
 	// What the browser doesn't use: the Windows build, the editor's leftovers, archives.
 	const kept: GameFile[] = [];
 	const shaderSources = new Map<string, GameFile>();
@@ -255,6 +267,9 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		const lower = file.path.toLowerCase();
 		const name = parts[parts.length - 1].toLowerCase();
 
+		// These go into a folder of their own.
+		if (documentPaths.has(root + file.path))
+			continue;
 		if (parts.length > 1 && parts[0].toLowerCase() === 'shaders') {
 			// The game's shaders are ported and compiled below; their sources aren't loaded.
 			if (parts.length === 2 && hasSuffix(lower, SHADER_SUFFIXES))
@@ -282,6 +297,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	const packageFiles: PackageFile[] = [];
 	const converted: string[] = [];
 	const unplayable: string[] = [];
+	const videoActions = new Set<string>();
 	const paths = new Set(kept.map(file => file.path.toLowerCase()));
 	for (const file of kept) {
 		if (!hasSuffix(file.path, VIDEO_SUFFIXES)) {
@@ -295,6 +311,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		}
 		const video = await packageVideo(file, paths, options);
 		packageFiles.push(video.file);
+		videoActions.add(video.file.converted?.action ?? (video.unplayable ? 'unsupported' : 'keep'));
 		if (video.converted)
 			converted.push(video.converted);
 		if (video.unplayable)
@@ -378,6 +395,21 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		}
 	}
 
+	for (const [path, file] of documents)
+		packageFiles.push({ ...file, path, video: false });
 	packageFiles.sort((a, b) => a.path.localeCompare(b.path));
-	return { root: root.replace(/\/$/, ''), version: versionText(newest!), files: packageFiles, notes, shaders };
+	return {
+		root: root.replace(/\/$/, ''),
+		version: versionText(newest!),
+		files: packageFiles,
+		notes,
+		shaders,
+		documents: [...documents.keys()],
+		traits: {
+			levels: [...levelVersions].sort(compareVersions),
+			shaders: shaders.some(report => report.status !== 'stock' && report.status !== 'unused'),
+			videos: [...videoActions].sort(),
+			documents: documents.size > 0,
+		},
+	};
 }
