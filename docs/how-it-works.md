@@ -38,14 +38,11 @@ it, files read only when asked (games reach two gigabytes), and gives the packag
   folders are none of the player's;
 - every other file goes into the package as it is, read from the archive when stored.
 
-All 88 games convert: 13 made with TombEngine 2.0, 28 with 1.11, 12 with
-1.10, 10 with 1.9, 3 with 1.8, 5 with 1.7 and 17 with 1.0.0 to 1.5. One of these, Arms Race
-(3457), plays in a TombEngine 1.0.0 its author, JesseG (wolfcheese), changed: its weapons
-stop time, freeze water, teleport Lara and lower her gravity. What its level uses of that is
-in the web engine (`Game/ArmsRace` in TombEngine), adapted from
-<https://github.com/wolfcheese/ArmsRace>, published there in 2022 without a licence file and
-used here with credit. Only this game switches it on, by a call the converter writes into its
-`Scripts/Gameflow.lua`.
+Of the 88 games 87 convert: 13 made with TombEngine 2.0, 28 with 1.11, 12 with 1.10, 10 with
+1.9, 3 with 1.8, 5 with 1.7 and 16 with 1.0.1 to 1.5. The other, Arms Race (3457), is refused:
+it only runs in a TombEngine 1.0.0 its author, JesseG (wolfcheese), changed for it
+(<https://github.com/wolfcheese/ArmsRace>), with weapons that stop time, freeze water, teleport
+Lara and lower her gravity. Its `Scripts/Gameflow.lua` tells (`src/own-engine.ts`).
 
 ## Levels
 

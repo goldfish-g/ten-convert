@@ -5,9 +5,9 @@
 // most files go into the package unchanged.
 
 import { containerFromHead, LEVEL_HEAD_SIZE, LevelDataError, levelSupport, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
-import { armsRaceTexts, isArmsRace } from './arms-race.ts';
 import { compareVersions, type GameTraits } from './changes.ts';
 import { documentsOf } from './documents.ts';
+import { needsOwnEngine, OWN_ENGINE } from './own-engine.ts';
 import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
 import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
@@ -210,7 +210,10 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	// The levels the game flow names are the ones the game loads; others are leftovers,
 	// which stay in the package but don't decide whether the game plays.
 	const gameflow = inGame.find(file => file.path.toLowerCase() === 'scripts/gameflow.lua')!;
-	const named = levelsNamedIn(new TextDecoder('latin1').decode(await (await gameflow.read()).arrayBuffer()));
+	const flow = new TextDecoder('latin1').decode(await (await gameflow.read()).arrayBuffer());
+	if (needsOwnEngine(flow))
+		throw new UnplayableGameError(OWN_ENGINE);
+	const named = levelsNamedIn(flow);
 	let levels = allLevels.filter(file => isNamed(named, file.path));
 	if (levels.length === 0)
 		levels = allLevels;
@@ -362,12 +365,6 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		if (flow !== null) {
 			const flowBlob = new Blob([flow]);
 			packageFiles[flowIndex] = { path: packageFiles[flowIndex].path, size: flowBlob.size, video: false, read: async () => flowBlob };
-		}
-
-		const textIndex = packageFiles.findIndex(file => file.path.toLowerCase() === 'scripts/strings.lua');
-		if (textIndex >= 0 && isArmsRace(new TextDecoder('latin1').decode(ownFlow))) {
-			const texts = new Blob([armsRaceTexts(new Uint8Array(await (await packageFiles[textIndex].read()).arrayBuffer()))]);
-			packageFiles[textIndex] = { path: packageFiles[textIndex].path, size: texts.size, video: false, read: async () => texts };
 		}
 	}
 
