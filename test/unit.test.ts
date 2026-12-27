@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CHANGES, compareVersions, gainsFrom, type Change, type GameTraits } from '../src/changes.ts';
 import { documentsOf } from '../src/documents.ts';
-import type { GameFile } from '../src/game.ts';
+import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts';
+import { needsOwnEngine, OWN_ENGINE } from '../src/own-engine.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
 const plain: GameTraits = { levels: ['1.7.0'], shaders: false, videos: [], documents: false };
@@ -57,4 +58,19 @@ test('the version has a line that says what it changed', () => {
 	const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 	assert.equal(CHANGES.at(-1)!.version, version);
 	assert.deepEqual(CHANGES.map(change => change.version), CHANGES.map(change => change.version).sort(compareVersions));
+});
+
+test('a game that only runs in its author\'s engine is refused, with a sentence for the player', async () => {
+	const flow = (field: string) => `local level = Level.new()\nlevel.${field} = "Screens\\\\Load.png"\nlevel.levelFile = "Data\\\\a.ten"\n`;
+	const game = (field: string): GameFile[] => [
+		{ path: 'Game/Scripts/Gameflow.lua', size: 100, read: async () => new Blob([flow(field)]) },
+		file('Game/Data/a.ten'),
+	];
+	const refusal = (field: string) => convertGame(game(field), {} as never).then(() => null, error => error);
+	const own = await refusal('loadScreenFileFR');
+	assert.ok(own instanceof UnplayableGameError);
+	assert.equal(own.message, OWN_ENGINE);
+	// Any other game goes on, here to a level that is none.
+	assert.notEqual((await refusal('loadScreenFile')).message, OWN_ENGINE);
+	assert.equal(needsOwnEngine(flow('loadScreenFile')), false);
 });

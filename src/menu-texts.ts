@@ -112,14 +112,6 @@ const FORMER_NAMES = `
 	waterskin_small_3l = { "waterskin_small_3" },
 `;
 
-// The engine's own words for one of them.
-export function menuText(name: string): string {
-	const text = new RegExp(`\\b${name} = \\{ "(.*?)" \\}`).exec(TEXTS);
-	if (text === null)
-		throw new Error(`The menus have no text ${name}.`);
-	return text[1];
-}
-
 const indented = (list: string) => list.replaceAll('\n', '\n\t\t');
 
 // Lua for the start of Gameflow.lua, which the engine runs before SystemStrings.lua and

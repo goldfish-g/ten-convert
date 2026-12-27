@@ -10,7 +10,6 @@
 // 2.0 has elsewhere (Flow.SetAnimations, Misc...). And every game before 2.0 gets
 // there the menus' texts it lacks (menu-texts.ts).
 
-import { ARMS_RACE_SCRIPTING, isArmsRace } from './arms-race.ts';
 import { menuTextsScripting } from './menu-texts.ts';
 
 // Settings for what TombEngine brought in a version with defaults that play otherwise than
@@ -337,8 +336,6 @@ export function migratedGameflow(script: Uint8Array, version: readonly number[])
 	const text = new TextDecoder('latin1').decode(script);
 	if (INVENTORY_NAMES.test(text))
 		parts.push(INVENTORY_SCRIPTING);
-	if (isArmsRace(text))
-		parts.push(ARMS_RACE_SCRIPTING);
 	const lua = `-- Added when this game was converted for the browser: what TombEngine ${version[0]}.${version[1]} had for
 -- this game's scripts and this one has elsewhere, and texts of this one's menus.
 do

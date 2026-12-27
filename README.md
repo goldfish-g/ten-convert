@@ -18,8 +18,9 @@ It runs in the browser, on the player's own device, and in Node for tests.
 
 ## Which games
 
-Levels of TombEngine 1.0.0 to 1.11 are converted, those of 2.0 are taken as they are. All 88
-games from [TRCustoms](https://trcustoms.org) we tried convert.
+Levels of TombEngine 1.0.0 to 1.11 are converted, those of 2.0 are taken as they are. Of
+the 88 games from [TRCustoms](https://trcustoms.org) we tried 87 convert. The other, Arms Race
+(3457), only runs in an engine its author changed for it.
 Whether a game may be passed on is for its author to say: this repository holds no games and
 no files of any.
 
@@ -90,10 +91,5 @@ Not all of it is ours:
   [x264](https://www.videolan.org/developers/x264.html), **`wasm/tenshaderc.wasm`** glslang,
   SPIRV-Tools and SPIRV-Cross. Their sources, build scripts and licences are in
   [wasm/README.md](wasm/README.md).
-- **Arms Race** plays in an engine its author, JesseG (wolfcheese), changed. What its level
-  uses of that is in the web build, adapted from
-  [wolfcheese/ArmsRace](https://github.com/wolfcheese/ArmsRace), published there in 2022
-  without a licence file and used with credit. `src/arms-race.ts` switches it on for this
-  game alone.
 
 TombEngine is the work of the TombEngine team. This project is not part of theirs.
