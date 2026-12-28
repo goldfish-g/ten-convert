@@ -25,6 +25,11 @@ export interface Change {
 // Add a line with every version that changes what the converter makes.
 export const CHANGES: Change[] = [
 	{ version: '1.1.0', what: "The author's readme and other documents are kept.", concerns: game => game.documents },
+	{
+		version: '1.2.0',
+		what: 'Faces without a direction get no light in games made before TombEngine 1.10.1, as there.',
+		concerns: game => game.levels.some(level => compareVersions(level, '1.10.1') < 0),
+	},
 ];
 
 // Below 0 when version a is older than b.

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { CHANGES, compareVersions, gainsFrom, type Change, type GameTraits } from '../src/changes.ts';
 import { documentsOf } from '../src/documents.ts';
 import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts';
+import { migratedVersion } from '../src/level/index.ts';
 import { needsOwnEngine, OWN_ENGINE } from '../src/own-engine.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
@@ -52,6 +53,18 @@ test('a new conversion is offered to the games that gain from it, and to no othe
 	assert.equal(gainsFrom('1.2.0', undefined, changes), true);
 	assert.equal(gainsFrom('1.10.0', undefined, changes), false);
 	assert.equal(gainsFrom(undefined, plain, changes), true);
+});
+
+test('levels made before 1.10.1 say that their faces without a direction get no light', () => {
+	for (const from of [[1, 5, 0, 0], [1, 9, 2, 0], [1, 10, 0, 0]])
+		assert.deepEqual(migratedVersion(from), [2, 0, 2, 0x80]);
+	for (const from of [[1, 10, 1, 0], [1, 11, 0, 0], [1, 11, 1, 0]])
+		assert.deepEqual(migratedVersion(from), [2, 0, 2, 0]);
+	// And only games with such a level are offered the conversion that says so.
+	const made = (...levels: string[]): GameTraits => ({ ...plain, levels });
+	assert.equal(gainsFrom('1.1.0', made('1.10.0')), true);
+	assert.equal(gainsFrom('1.1.0', made('1.7.4', '1.11.1')), true);
+	assert.equal(gainsFrom('1.1.0', made('1.10.1', '2.0.2')), false);
 });
 
 test('the version has a line that says what it changed', () => {

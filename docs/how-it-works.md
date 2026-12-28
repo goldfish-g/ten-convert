@@ -67,6 +67,14 @@ migration (`normal-maps.ts`). The engine's ambient occlusion would take the empt
 walls and floors leaning into themselves, and draw them half as bright. Games made before 1.4,
 which brought ambient occlusion, have it off (`src/scripts.ts`).
 
+Tomb Editor writes no usable direction for a few faces of most levels: their normals, tangents or
+binormals are not a number, or nothing. TombEngine up to 1.10.0 gave such faces the light of
+their room alone, as its shaders' sums became not a number too; since 1.10.1 they are lit by
+lamps and the sun as if they faced the camera. In a level its author made without that light it
+shows as bright patches, so levels from before 1.10.1 are marked (0x80 in the last number of
+their version, `migratedVersion`), and the web engine leaves the light out for their faces
+without a direction. In the 37 such games of the corpus these are 1 to 22 % of the objects' faces.
+
 A level says the version of Tomb Editor that made it, which the engine's matches from 1.8
 on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.0 to 1.5 say 1.5 to
 1.7 and are one zlib stream with their sections in another order, which `from-1.5.ts`

@@ -1,5 +1,6 @@
 // Levels of older TombEngine versions, rewritten in the layout the web engine (2.0.2) reads.
 
+import { compareVersions } from '../changes.ts';
 import { LevelDataError } from './bytes.ts';
 import { copyBlock, HEADER_SIZE, openContainer, readBlock, writeBlock, type LevelContainer, type LevelVersion } from './container.ts';
 import { OLD_LAYOUTS, splitLevel1_5, type LevelBlocks, type OldLayout } from './from-1.5.ts';
@@ -13,8 +14,22 @@ export { LevelDataError } from './bytes.ts';
 export type { MigrationReport } from './from-1.11.ts';
 export { kindFromHead as containerFromHead, HEAD_SIZE as LEVEL_HEAD_SIZE } from './container.ts';
 
-// The version migrated levels say they were made for.
+// The version migrated levels say they were made for. Its last number, which no TombEngine reads
+// and Tomb Editor leaves at 0, tells the web engine what else to do as the level's own version did
+// (Specific/level.cpp).
 const MIGRATED_VERSION: LevelVersion = [2, 0, 2, 0];
+
+// Faces whose directions in the level file are nothing or not a number, which Tomb Editor writes
+// for a few in every level, got no light from lamps and the sun up to TombEngine 1.10.0. Since
+// 1.10.1 they are lit as if they faced the camera, which shows as bright patches in a level its
+// author made without that light.
+const UNLIT_FACES = 0x80;
+
+export function migratedVersion(from: readonly number[]): LevelVersion {
+	const unlitFaces = compareVersions(from.join('.'), '1.10.1') < 0;
+	const [major, minor, patch, revision] = MIGRATED_VERSION;
+	return [major, minor, patch, unlitFaces ? revision | UNLIT_FACES : revision];
+}
 
 // How a level can be migrated, from its container alone (a few bytes, but from all over the
 // file; containerFromHead mostly knows from the first ones): from the three
@@ -97,7 +112,7 @@ async function migrateOldLevel(file: Blob, container: LevelContainer): Promise<M
 		// The header gains the level hash 1.6 added (to tell a changed file on a fast reload).
 		const header = new Uint8Array(HEADER_SIZE);
 		header.set(container.header.subarray(0, 12));
-		header.set(MIGRATED_VERSION, 4);
+		header.set(migratedVersion(container.version), 4);
 		new DataView(header.buffer).setUint32(12, levelHash(data), true);
 		const parts = [header, writeBlock(migrateMediaBlock1_9(media.data)), writeBlock(blocks.geometry), writeBlock(blocks.dynamic)];
 		report.notes.push(`The level was laid out as those of TombEngine ${OLD_LAYOUT_RELEASES[layout]} are.`);
@@ -149,7 +164,7 @@ export async function migrateLevel(file: Blob): Promise<MigratedLevel> {
 		// Textures and sounds didn't change after 1.9: their block is copied as it is (and before,
 		// the same in 1.8 and 1.9, made the layout of 1.10, compressed again).
 		const header = container.header.slice(0, HEADER_SIZE);
-		header.set(MIGRATED_VERSION, 4);
+		header.set(migratedVersion(container.version), 4);
 		const mediaOut = layout === '1.8' || layout === '1.9' ? writeBlock(migrateMediaBlock1_9(await readBlock(file, media))) : copyBlock(file, media);
 		const parts = [header, mediaOut, writeBlock(blocks.geometry), writeBlock(blocks.dynamic)];
 		if (layout !== said)
