@@ -4,7 +4,7 @@
 // lists them: games reach two gigabytes, which can't be held in a phone's memory, and
 // most files go into the package unchanged.
 
-import { containerFromHead, LEVEL_HEAD_SIZE, LevelDataError, leavesFacesUnlit, levelSupport, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
+import { containerFromHead, LEVEL_HEAD_SIZE, LevelDataError, levelSupport, madeFor, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
 import { compareVersions, type GameTraits } from './changes.ts';
 import { documentsOf } from './documents.ts';
 import { needsOwnEngine, OWN_ENGINE } from './own-engine.ts';
@@ -174,12 +174,12 @@ async function packageVideo(file: GameFile, paths: Set<string>, options: Convert
 
 // A level of an older TombEngine, migrated when read (once). One whose layout isn't the one
 // its version had (a few games were made with test builds) makes the game unplayable then.
-function packageMigratedLevel(file: GameFile, from: string, options: ConvertOptions, shaders: () => Iterable<string>): PackageFile {
+function packageMigratedLevel(file: GameFile, from: string, options: ConvertOptions, shaders: ReadonlyMap<string, string>): PackageFile {
 	let result: Promise<Blob> | null = null;
 	const read = () => result ??= (async () => {
 		let level;
 		try {
-			level = await migrateLevel(await file.read(), { unlitFaces: leavesFacesUnlit(shaders(), from.split('.').map(Number)) });
+			level = await migrateLevel(await file.read(), { madeFor: madeFor(shaders, from.split('.').map(Number)) });
 		} catch (error) {
 			if (error instanceof LevelDataError)
 				throw new UnplayableGameError(`The level ${file.path} (TombEngine ${from}) isn't laid out as its version's levels are, so it can't be brought to this TombEngine (${error.message})`);
@@ -264,7 +264,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	// What the browser doesn't use: the Windows build, the editor's leftovers, archives.
 	const kept: GameFile[] = [];
 	const shaderSources = new Map<string, GameFile>();
-	// Their texts, read before any level is.
+	// Their texts, there before any level is read.
 	const sources = new Map<string, string>();
 	const archives: string[] = [];
 	for (const file of inGame) {
@@ -308,7 +308,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		if (!hasSuffix(file.path, VIDEO_SUFFIXES)) {
 			const from = toMigrate.get(file.path);
 			if (from !== undefined) {
-				packageFiles.push(packageMigratedLevel(file, from, options, () => sources.values()));
+				packageFiles.push(packageMigratedLevel(file, from, options, sources));
 				continue;
 			}
 			packageFiles.push({ ...file, video: false });

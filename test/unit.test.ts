@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { CHANGES, compareVersions, gainsFrom, type Change, type GameTraits } from '../src/changes.ts';
 import { documentsOf } from '../src/documents.ts';
 import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts';
-import { leavesFacesUnlit } from '../src/level/index.ts';
+import { madeFor } from '../src/level/index.ts';
 import { needsOwnEngine, OWN_ENGINE } from '../src/own-engine.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
@@ -55,20 +55,26 @@ test('a new conversion is offered to the games that gain from it, and to no othe
 	assert.equal(gainsFrom(undefined, plain, changes), true);
 });
 
-test('the shaders a game came with say whether its faces without a direction get no light', () => {
-	const older = ['normal = normalize(mul(normal, TBN));', 'float4 PS() {}'];
-	const newer = ['normal = EnsureNormal(mul(normal, TBN), input.WorldPosition);', 'float4 PS() {}'];
-	assert.equal(leavesFacesUnlit(older, [1, 9, 2]), true);
+test('the shaders a game came with say which TombEngine it was made for', () => {
+	const shaders = (files: Record<string, string>) => new Map(Object.entries(files));
+	const older = 'void DoFogBulb() {} int types = LT_MASK; float3 ambTex = saturate(ambient - shadow) * tex;';
+	const v1_7_1 = shaders({ 'ShaderLight.hlsli': older, 'Shadows.hlsli': 'saturate(1.0f - (1.0f - shadowFactor) * (SHADOW_INTENSITY * 0.5f))' });
+	const v1_10_0 = shaders({ 'ShaderLight.hlsli': 'float RoughnessToExpMul(float roughness);' });
+	const v1_10_1 = shaders({ 'ShaderLight.hlsli': 'float RoughnessToExpMul(float roughness);', 'Rooms.hlsl': 'normal = EnsureNormal(normal);', 'Inventory.hlsl': 'NormalNoise(color, noise, normal);' });
+	assert.equal(madeFor(v1_7_1, [1, 7, 4]), 71);
 	// Levels of 1.10.0 with the program of 1.10.1, and one of 1.11.1 with older shaders.
-	assert.equal(leavesFacesUnlit(newer, [1, 10, 0]), false);
-	assert.equal(leavesFacesUnlit(older, [1, 11, 1]), true);
-	// A game without its shaders: the level says.
-	assert.deepEqual([[1, 9, 2], [1, 10, 0], [1, 10, 1], [1, 11, 1]].map(level => leavesFacesUnlit([], level)), [true, true, false, false]);
-	// Only games with a level from before 1.10.1 are offered the conversion that knows of it.
-	const made = (...levels: string[]): GameTraits => ({ ...plain, levels });
-	assert.equal(gainsFrom('1.1.0', made('1.10.0')), true);
-	assert.equal(gainsFrom('1.1.0', made('1.7.4', '1.11.1')), true);
-	assert.equal(gainsFrom('1.1.0', made('1.10.1', '2.0.2')), false);
+	assert.equal(madeFor(v1_10_1, [1, 10, 0]), 101);
+	assert.equal(madeFor(v1_10_0, [1, 11, 1]), 100);
+	// Shaders under their old names, left from the version before.
+	assert.equal(madeFor(new Map([...v1_7_1, ['DX11_Shadows.hlsli', 'saturate(shadowFactor + SHADOW_INTENSITY)']]), [1, 7, 4]), 71);
+	// A game without its shaders: the level says, by the Tomb Editor that made it.
+	const levels = [[1, 5, 2], [1, 6, 8], [1, 7, 1], [1, 7, 3], [1, 9, 2], [1, 10, 1], [1, 11, 1]];
+	assert.deepEqual(levels.map(level => madeFor(new Map(), level)), [6, 10, 40, 70, 92, 101, 111]);
+	// Only games with a level from before 2.0 are offered the conversion that knows of it.
+	const made = (...versions: string[]): GameTraits => ({ ...plain, levels: versions });
+	assert.equal(gainsFrom('1.1.0', made('1.11.1')), true);
+	assert.equal(gainsFrom('1.1.0', made('1.7.4', '2.0.2')), true);
+	assert.equal(gainsFrom('1.1.0', made('2.0.0', '2.0.2')), false);
 });
 
 test('the version has a line that says what it changed', () => {

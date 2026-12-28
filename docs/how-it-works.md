@@ -67,15 +67,27 @@ migration (`normal-maps.ts`). The engine's ambient occlusion would take the empt
 walls and floors leaning into themselves, and draw them half as bright. Games made before 1.4,
 which brought ambient occlusion, have it off (`src/scripts.ts`).
 
-Tomb Editor writes no usable direction for a few faces of most levels: their normals, tangents or
-binormals are not a number, or nothing. TombEngine up to 1.10.0 gave such faces the light of
-their room alone, as its shaders' sums became not a number too; since 1.10.1 they are lit by
-lamps and the sun as if they faced the camera. In a level its author made without that light it
-shows as bright patches, so the levels of a game whose own TombEngine gave such faces no light are
-marked (0x80 in the last number of their version), and the web engine leaves the light out there.
-The shaders the game came with tell (`leavesFacesUnlit`), not the version of the level: in the
-corpus 36 games are marked, among them one of 1.11.1 with 1.10.0's shaders, and two with levels
-of 1.10.0 are not, as they came with 1.10.1.
+Versions before 2.0 also lit the same level otherwise, and the web engine does as they did when
+a level says which one it was made for: its number stands in the last place of the migrated
+level's version, as 10 * minor + patch (2.0.2.92 for one of 1.9.2; Tomb Editor writes 0 there).
+Once in the level, it tells the engine all that may still turn out to be different. What the
+engine does by it so far (`MadeFor` in its `Shaders` and `Renderer`):
+
+| Made for | Drawn as that version did |
+| --- | --- |
+| before 2.0 | a lamp adds at most 1 to a color (2 since), corners of meshes keep colors above 1, a tint also colors the light of the room, ropes, projectiles, glowing meshes, the color of a lamp counts for its shadow, surfaces of water sway by their place on the screen |
+| 1.7 to 1.11.1 | statics receive shadows |
+| before 1.11 | the yellow light and the grain of items in the menus |
+| before 1.10.1 | faces without a direction (normals, tangents or binormals Tomb Editor wrote as not a number, or nothing, a few in most levels) get no light but the room's; since then they are lit as if they faced the camera |
+| before 1.10 | shine of at most 1, that of spot lights with the cone of 1.5 |
+| before 1.9.2 | the light of a room gives objects at most 1, a shadow lamp takes no more than that |
+| before 1.8 | smoke and other sprites in fog bulbs |
+| before 1.7.1 | round shadows, darker |
+| before 1.7 | lamps of at most 1, the cone of spot lights, moving lights in rooms, shadows that fade with the distance and fall on rooms alone |
+| before 1.1 | the direction of suns and spot lights on objects |
+
+The shaders the game came with tell the version (`level/made-for.ts`), not the level: in the
+corpus one game of 1.11.1 has 1.10.0's shaders, and two with levels of 1.10.0 came with 1.10.1.
 
 A level says the version of Tomb Editor that made it, which the engine's matches from 1.8
 on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.0 to 1.5 say 1.5 to
