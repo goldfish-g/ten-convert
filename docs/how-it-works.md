@@ -71,9 +71,11 @@ Tomb Editor writes no usable direction for a few faces of most levels: their nor
 binormals are not a number, or nothing. TombEngine up to 1.10.0 gave such faces the light of
 their room alone, as its shaders' sums became not a number too; since 1.10.1 they are lit by
 lamps and the sun as if they faced the camera. In a level its author made without that light it
-shows as bright patches, so levels from before 1.10.1 are marked (0x80 in the last number of
-their version, `migratedVersion`), and the web engine leaves the light out for their faces
-without a direction. In the 37 such games of the corpus these are 1 to 22 % of the objects' faces.
+shows as bright patches, so the levels of a game whose own TombEngine gave such faces no light are
+marked (0x80 in the last number of their version), and the web engine leaves the light out there.
+The shaders the game came with tell (`leavesFacesUnlit`), not the version of the level: in the
+corpus 36 games are marked, among them one of 1.11.1 with 1.10.0's shaders, and two with levels
+of 1.10.0 are not, as they came with 1.10.1.
 
 A level says the version of Tomb Editor that made it, which the engine's matches from 1.8
 on: levels for TombEngine 1.6 and 1.7 have 1.8's layout, those for 1.0.0 to 1.5 say 1.5 to

@@ -27,7 +27,7 @@ export const CHANGES: Change[] = [
 	{ version: '1.1.0', what: "The author's readme and other documents are kept.", concerns: game => game.documents },
 	{
 		version: '1.2.0',
-		what: 'Faces without a direction get no light in games made before TombEngine 1.10.1, as there.',
+		what: 'Faces without a direction get no light in games whose own TombEngine, before 1.10.1, gave them none.',
 		concerns: game => game.levels.some(level => compareVersions(level, '1.10.1') < 0),
 	},
 ];
