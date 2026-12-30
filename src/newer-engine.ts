@@ -10,6 +10,7 @@
 // new setting (which the engine passes over with a warning), plays.
 
 import { compareVersions } from './changes.ts';
+import { unknownLevelField } from './own-engine.ts';
 import { SCRIPT_NAMES, SETTINGS_SECTIONS } from './script-names.ts';
 
 export const NEWER_ENGINE = 'This game was made for a newer TombEngine than the one in Tombs Nexus.';
@@ -120,7 +121,11 @@ export interface Script {
 export async function needsNewerEngine(levels: readonly string[] | undefined, scripts: Script[]): Promise<boolean> {
 	if (levels?.every(version => compareVersions(version, '2.0') < 0))
 		return false;
-	return await missingCommand(scripts) !== null;
+	if (await missingCommand(scripts) !== null)
+		return true;
+	// A field its levels have there, and in no release so far, stops the engine as well.
+	const gameflow = scripts.find(({ path }) => /^scripts\/gameflow\.lua$/i.test(path));
+	return gameflow !== undefined && unknownLevelField(await gameflow.text()) !== null;
 }
 
 // The first name a game's scripts miss in the web engine (EnableMultiplayer), or null.

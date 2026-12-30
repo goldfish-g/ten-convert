@@ -39,6 +39,9 @@ const lines = called.reduce<string[]>((lines, name) => {
 }, []);
 writeFileSync(new URL('../src/script-names.ts', import.meta.url), `// Written by tools/script-names.ts from TombEngine ${version}: what a game's scripts can call.
 
+// The web engine's version.
+export const TOMBENGINE = '${version}';
+
 export const SCRIPT_NAMES: ReadonlySet<string> = new Set(\`
 ${lines.join('\n')}
 \`.trim().split(/\\s+/));

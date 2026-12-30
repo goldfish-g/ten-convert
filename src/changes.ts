@@ -32,6 +32,8 @@ export const CHANGES: Change[] = [
 	},
 	// No game kept from before gains from it: it can't be played either way.
 	{ version: '1.3.0', what: 'A game made for a newer TombEngine is told apart.', concerns: () => false },
+	// The same: what it tells is for those who offer the games.
+	{ version: '1.4.0', what: 'It tells what a game needs that not every device has, and any engine an author changed.', concerns: () => false },
 ];
 
 // Below 0 when version a is older than b.

@@ -1,5 +1,8 @@
 // Written by tools/script-names.ts from TombEngine 2.0.2: what a game's scripts can call.
 
+// The web engine's version.
+export const TOMBENGINE = '2.0.2';
+
 export const SCRIPT_NAMES: ReadonlySet<string> = new Set(`
 A AIObject ActionID AddCallback AddLevel AddSecret AlignMode AmmoType AnimFromObject Animations AttachObjCamera
 AttackType AxisID B BlendID C CalculateDistance CalculateHorizontalDistance CallbackPoint Camera CameraType

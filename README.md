@@ -55,6 +55,11 @@ The `version` in `package.json` is raised with each change to what the converter
 with a game can so offer to convert it again when that makes it better, and only then:
 `gainsFrom(version, traits)`.
 
+`game.needs` tells what not every device has, from the game's files alone (`src/needs.ts`):
+`online` for a game with online play, which stays off in the browser, and `largestLevel`, the
+bytes of its largest level once unpacked. In TombEngine for the browser a game takes about 2.3
+times those, and 600 MB beside them.
+
 ## A newer TombEngine
 
 The web engine is one version of TombEngine, and games come out for the next one before it is
@@ -65,6 +70,9 @@ listed in `src/script-names.ts`. **With every new version of the web engine, wri
 again**, or games that would play are refused:
 
     node tools/script-names.ts <TombEngine repository>
+
+A game older than the web engine whose game flow gives a level a field TombEngine never had
+was made for an engine its author changed, and is refused too (`src/own-engine.ts`).
 
 ## Testing it
 

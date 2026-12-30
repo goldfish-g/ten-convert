@@ -7,6 +7,7 @@
 import { containerFromHead, LEVEL_HEAD_SIZE, LevelDataError, levelSupport, madeFor, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
 import { compareVersions, type GameTraits } from './changes.ts';
 import { documentsOf } from './documents.ts';
+import { hasOnlinePlay, unpackedSize, type GameNeeds } from './needs.ts';
 import { needsNewerEngine, NEWER_ENGINE } from './newer-engine.ts';
 import { needsOwnEngine, OWN_ENGINE } from './own-engine.ts';
 import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
@@ -63,6 +64,8 @@ export interface ConvertedGame {
 	documents: string[];
 	// What to keep with the game, to tell later whether a newer converter makes it better.
 	traits: GameTraits;
+	// What it needs that not every device or page has.
+	needs: GameNeeds;
 }
 
 // A game the web engine can't play, with the reason for the player.
@@ -212,8 +215,6 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	// which stay in the package but don't decide whether the game plays.
 	const gameflow = inGame.find(file => file.path.toLowerCase() === 'scripts/gameflow.lua')!;
 	const flow = new TextDecoder('latin1').decode(await (await gameflow.read()).arrayBuffer());
-	if (needsOwnEngine(flow))
-		throw new UnplayableGameError(OWN_ENGINE);
 	const named = levelsNamedIn(flow);
 	let levels = allLevels.filter(file => isNamed(named, file.path));
 	if (levels.length === 0)
@@ -232,8 +233,10 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 	const tooOld: string[] = [];
 	const toMigrate = new Map<string, string>();
 	const levelVersions = new Set<string>();
+	let largestLevel = 0;
 	for (const level of levels) {
 		const head = await levelHead(level);
+		largestLevel = Math.max(largestLevel, unpackedSize(head, level.size));
 		const version = levelVersion(head);
 		if (version === null) {
 			tooOld.push(`${level.path} (an early TombEngine format)`);
@@ -254,6 +257,8 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		else if (support === 'unsupported')
 			tooOld.push(`${level.path} (TombEngine ${versionText(version)})`);
 	}
+	if (needsOwnEngine(flow, [...levelVersions]))
+		throw new UnplayableGameError(OWN_ENGINE);
 	if (tooOld.length > 0) {
 		throw new UnplayableGameError(`This game was made with an older TombEngine, whose levels can't be played yet: ` +
 			tooOld.slice(0, 3).join(', ') + (tooOld.length > 3 ? ` and ${tooOld.length - 3} more` : '') + '.');
@@ -415,5 +420,6 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 			videos: [...videoActions].sort(),
 			documents: documents.size > 0,
 		},
+		needs: { online: await hasOnlinePlay(scripts), largestLevel },
 	};
 }
