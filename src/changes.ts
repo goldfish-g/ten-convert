@@ -32,6 +32,12 @@ export const CHANGES: Change[] = [
 	},
 	// No game kept from before gains from it: it can't be played either way.
 	{ version: '1.3.0', what: 'A game made for a newer TombEngine is told apart.', concerns: () => false },
+	{
+		version: '1.4.0',
+		what: 'Escalators and the like in games made before TombEngine 1.5 no longer flicker once a turn.',
+		// Levels for 1.5 say 1.7.2.
+		concerns: game => game.levels.some(level => compareVersions(level, '1.7.2') < 0),
+	},
 ];
 
 // Below 0 when version a is older than b.

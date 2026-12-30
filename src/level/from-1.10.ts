@@ -20,9 +20,12 @@
 // - commands: MoveOrigin's three integers (right, down, forward) and JumpVelocity's two
 //   (vertical, forward) as 1.11's vectors, sounds, flipeffects and interpolation breaks
 //   at their frames, the sound's environment numbered alike.
+// What 1.10 wouldn't have done: levels made before TombEngine 1.5 get the command that leaves out
+// the pictures between two of the game's steps where a thing's animation jumps back (see jumps.ts).
 
 import { ByteReader, ByteWriter, LevelDataError } from './bytes.ts';
-import { skipMeshes, skipRooms } from './from-1.11.ts';
+import { skipMeshes, skipRooms, slerp } from './from-1.11.ts';
+import { findJumps, type Pose } from './jumps.ts';
 
 interface Animation {
 	framePtr: number;
@@ -52,7 +55,8 @@ export interface Migration110Report {
 	notes: string[];
 }
 
-export function migrateGeometryBlock1_10(data: Uint8Array, report: Migration110Report): Uint8Array {
+// markJumps: for a level made before TombEngine 1.5.
+export function migrateGeometryBlock1_10(data: Uint8Array, report: Migration110Report, markJumps = false): Uint8Array {
 	const r = new ByteReader(data);
 
 	skipRooms(r);
@@ -128,17 +132,70 @@ export function migrateGeometryBlock1_10(data: Uint8Array, report: Migration110R
 		animation >= 0 && animation < animationCount ? frame - animations[animation].frameBase : frame;
 	let outside = 0;
 
+	// Keyframes as far as 1.10 read them: up to the one after the last frame's.
+	const keyframeCountOf = ({ framePtr, interpolation, frameBase, frameEnd }: Animation) => framePtr < 0 ? 0 :
+		Math.max(0, Math.min(Math.ceil(Math.max(0, frameEnd - frameBase) / Math.max(1, interpolation)) + 1, frameCount - framePtr));
+	const keyframeView = (index: number) => new DataView(data.buffer, data.byteOffset + frameStarts[index], 20);
+
+	const keyframePose = (index: number): Pose => {
+		const view = keyframeView(index);
+		const at = frameStarts[index] + 20;
+		return {
+			root: [12, 14, 16].map(o => view.getInt16(o, true)),
+			bones: new Float32Array(data.slice(at, at + view.getInt16(18, true) * 16).buffer),
+		};
+	};
+	const poseOf = (anim: Animation, frame: number): Pose => {
+		const interpolation = Math.max(1, anim.interpolation);
+		const last = keyframeCountOf(anim) - 1;
+		const at = frame / interpolation;
+		const a = keyframePose(anim.framePtr + Math.min(Math.floor(at), last));
+		const alpha = at % 1;
+		if (alpha === 0)
+			return a;
+		const b = keyframePose(anim.framePtr + Math.min(Math.ceil(at), last));
+		const bones: number[] = [];
+		for (let i = 0; i < Math.min(a.bones.length, b.bones.length); i += 4)
+			slerp(a.bones, i, b.bones, i, alpha, bones);
+		return { root: [0, 1, 2].map(k => a.root[k] + (b.root[k] - a.root[k]) * alpha), bones };
+	};
+	// An animation's commands, each its type and arguments.
+	const commandsOf = (anim: Animation): number[][] => {
+		const out: number[][] = [];
+		let at = anim.commandIndex;
+		for (let c = 0; c < anim.commandCount && at < commandCount; c++) {
+			const type = commands.getInt32(at * 4, true);
+			const argumentCount = COMMAND_ARGUMENTS[type] ?? 0;
+			const args: number[] = [];
+			for (let i = 0; i < argumentCount && at + 1 + i < commandCount; i++)
+				args.push(commands.getInt32((at + 1 + i) * 4, true));
+			at += 1 + argumentCount;
+			out.push([type, ...args]);
+		}
+		return out;
+	};
+	const jumpsOf = (object: number, first: number, count: number) => findJumps(object, animations.slice(first, first + count).map(anim => ({
+		endFrame: keyframeCountOf(anim) > 0 ? anim.frameEnd - anim.frameBase : -1,
+		next: anim.nextAnim - first,
+		nextFrame: frameOf(anim.nextAnim, anim.nextFrame),
+		moves: [...anim.velocityStart, ...anim.velocityEnd].some(velocity => velocity !== 0) ||
+			commandsOf(anim).some(([type]) => type === MOVE_ORIGIN || type === JUMP_VELOCITY),
+		pose: (frame: number) => poseOf(anim, frame),
+	})));
+	const jumping = new Set<number>();
+
 	for (const model of models) {
 		for (let i = 0; i < 5; i++)
 			w.int32(model[i]);
 		const first = model[6];
 		const count = first >= 0 && first < animationCount ? animationEnd(first) - first : 0;
 		w.int32(count);
+		const jumps = markJumps ? jumpsOf(model[0], first, count) : [];
+		if (jumps.length > 0)
+			jumping.add(model[0]);
 
 		for (let a = first; a < first + count; a++) {
 			const anim = animations[a];
-			const interpolation = Math.max(1, anim.interpolation);
-			const length = Math.max(0, anim.frameEnd - anim.frameBase);
 			if (anim.nextAnim < first || anim.nextAnim >= first + count)
 				outside++;
 
@@ -152,12 +209,11 @@ export function migrateGeometryBlock1_10(data: Uint8Array, report: Migration110R
 			for (let axis = 0; axis < 3; axis++) // Fixed motion curves: start and end velocity.
 				w.vector([0, anim.velocityStart[axis], 1, anim.velocityEnd[axis], 0, 0, 0, 0]);
 
-			// Keyframes as far as 1.10 read them: up to the one after the last frame's.
-			const keyframeCount = Math.max(0, Math.min(Math.ceil(length / interpolation) + 1, frameCount - anim.framePtr));
-			w.int32(anim.framePtr >= 0 ? keyframeCount : 0);
-			for (let k = 0; anim.framePtr >= 0 && k < keyframeCount; k++) {
+			const keyframeCount = keyframeCountOf(anim);
+			w.int32(keyframeCount);
+			for (let k = 0; k < keyframeCount; k++) {
 				const at = frameStarts[anim.framePtr + k];
-				const view = new DataView(data.buffer, data.byteOffset + at, 20);
+				const view = keyframeView(anim.framePtr + k);
 				const [x1, x2, y1, y2, z1, z2] = [0, 2, 4, 6, 8, 10].map(o => view.getInt16(o, true));
 				w.vector([(x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, (x2 - x1) / 2, (y2 - y1) / 2, (z2 - z1) / 2]);
 				w.vector([12, 14, 16].map(o => view.getInt16(o, true)));
@@ -190,17 +246,10 @@ export function migrateGeometryBlock1_10(data: Uint8Array, report: Migration110R
 			}
 
 			// Commands, from 1.10's integers.
-			const out: number[][] = [];
-			let at = anim.commandIndex;
-			for (let c = 0; c < anim.commandCount && at < commandCount; c++) {
-				const type = commands.getInt32(at * 4, true);
-				const argumentCount = COMMAND_ARGUMENTS[type] ?? 0;
-				const args: number[] = [];
-				for (let i = 0; i < argumentCount && at + 1 + i < commandCount; i++)
-					args.push(commands.getInt32((at + 1 + i) * 4, true));
-				at += 1 + argumentCount;
-				out.push([type, ...args]);
-			}
+			const out = commandsOf(anim);
+			for (const jump of jumps)
+				if (jump.animation === a - first)
+					out.push([DISABLE_INTERPOLATION, jump.frame + anim.frameBase]);
 			w.int32(out.length);
 			for (const [type, ...args] of out) {
 				w.int32(type);
@@ -223,6 +272,9 @@ export function migrateGeometryBlock1_10(data: Uint8Array, report: Migration110R
 	}
 	if (outside > 0)
 		report.notes.push(`${outside} animations link to another object's animations, which 1.11 can't (kept counted from the object's first).`);
+
+	if (jumping.size > 0)
+		report.notes.push(`Animations jump back without pictures between, as before TombEngine 1.5: objects ${[...jumping].join(', ')}.`);
 
 	// Statics, sprites, boxes, mirrors, animated textures, materials: as they are.
 	w.bytes(data.subarray(restStart));

@@ -102,6 +102,15 @@ buttons on walls (OCB 3 and 4) of levels made before 1.0.7 get their states at r
 swapped: 1.0.7 turned round in which of the two they can be pushed. All the
 corpus' levels for TombEngine 1.0.0 to 1.11 migrate.
 
+Animations that jump back to their start get a command in levels made before 1.5
+(`level/jumps.ts`). The steps of an escalator move on by one step, then all jump back by one,
+which nobody saw while TombEngine drew one picture for each of the game's thirty steps a second.
+1.5 draws pictures in between, and halfway through the jump the steps are in the wrong place.
+It also brought the command that leaves those pictures out where an animation jumps
+(DisableInterpolation), which the author of an older level couldn't set. Lara, vehicles, creatures
+and whatever its animation moves along don't get it, as it would hold up their own way too.
+Levels for 1.5 and later stay as they are: there the PC shows the same.
+
 A level in the container of 1.10 is read in the layout its version says, else in the others
 that container held: some levels say 1.11 with 1.10's layout, and one was made with a test
 build of 1.11, which had 1.11's animations and still 1.10's flyby cameras.
