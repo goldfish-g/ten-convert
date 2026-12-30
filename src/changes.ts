@@ -35,8 +35,8 @@ export const CHANGES: Change[] = [
 	{
 		version: '1.4.0',
 		what: 'Escalators and the like in games made before TombEngine 1.5 no longer flicker once a turn.',
-		// Levels for 1.5 say 1.7.2.
-		concerns: game => game.levels.some(level => compareVersions(level, '1.7.2') < 0),
+		// Levels for 1.5 say 1.7.2. A newer game may still have an older title level.
+		concerns: game => game.levels.every(level => compareVersions(level, '1.7.2') < 0),
 	},
 ];
 

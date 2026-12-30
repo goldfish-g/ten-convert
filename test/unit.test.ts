@@ -184,4 +184,5 @@ test('a thing\'s animation jumps back where it takes back in one step the way it
 	// Games made before 1.5 gain from it.
 	assert.equal(gainsFrom('1.3.0', { ...plain, levels: ['1.7.1'] }), true);
 	assert.equal(gainsFrom('1.3.0', { ...plain, levels: ['1.7.2', '2.0.2'] }), false);
+	assert.equal(gainsFrom('1.3.0', { ...plain, levels: ['1.11.1', '1.6.8'] }), false);
 });
