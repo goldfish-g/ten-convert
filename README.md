@@ -55,6 +55,17 @@ The `version` in `package.json` is raised with each change to what the converter
 with a game can so offer to convert it again when that makes it better, and only then:
 `gainsFrom(version, traits)`.
 
+## A newer TombEngine
+
+The web engine is one version of TombEngine, and games come out for the next one before it is
+released. They call themselves by the version before, so `src/newer-engine.ts` goes by what
+their first scripts call: a command or a section of the settings the web engine does not have
+stops the game before it begins, and the converter says so instead. What the web engine has is
+listed in `src/script-names.ts`. **With every new version of the web engine, write that list
+again**, or games that would play are refused:
+
+    node tools/script-names.ts <TombEngine repository>
+
 ## Testing it
 
 All but the first test run on games and levels of your own, as none are kept here:
@@ -77,7 +88,8 @@ All but the first test run on games and levels of your own, as none are kept her
 `wasm/` holds two parts compiled to WebAssembly. [wasm/README.md](wasm/README.md) says what
 they are made from and how to build them.
 
-`tools/make-shader-pack.sh <TombEngine repository>` writes `data/shader-history.json.gz`.
+`tools/make-shader-pack.sh <TombEngine repository>` writes `data/shader-history.json.gz`, and
+`tools/script-names.ts` the list named above. Both belong to every new version of the web engine.
 
 ## Credits and licences
 

@@ -64,3 +64,4 @@ jq -c -n --arg engine "$version" --arg commit "$commit" \
     '{format: 1, engine: $engine, commit: $commit, lineages: $lineages[0], stock: $stock[0]}' \
     | gzip -9n > "$OUT"
 echo "Wrote $OUT ($(stat -c %s "$OUT") bytes, $(jq length "$WORK/stock.json") stock files)"
+echo "Now what a game's scripts can call: node tools/script-names.ts $REPO"

@@ -7,6 +7,7 @@
 import { containerFromHead, LEVEL_HEAD_SIZE, LevelDataError, levelSupport, madeFor, migratableContainer, migrateLevel, type MigrationReport } from './level/index.ts';
 import { compareVersions, type GameTraits } from './changes.ts';
 import { documentsOf } from './documents.ts';
+import { needsNewerEngine, NEWER_ENGINE } from './newer-engine.ts';
 import { needsOwnEngine, OWN_ENGINE } from './own-engine.ts';
 import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
@@ -257,6 +258,11 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 		throw new UnplayableGameError(`This game was made with an older TombEngine, whose levels can't be played yet: ` +
 			tooOld.slice(0, 3).join(', ') + (tooOld.length > 3 ? ` and ${tooOld.length - 3} more` : '') + '.');
 	}
+
+	const scripts = inGame.filter(file => hasSuffix(file.path, ['.lua']))
+		.map(file => ({ path: file.path, text: async () => (await file.read()).text() }));
+	if (await needsNewerEngine([...levelVersions], scripts))
+		throw new UnplayableGameError(NEWER_ENGINE);
 
 	const documents = documentsOf(files, root);
 	const documentPaths = new Set([...documents.values()].map(file => file.path));

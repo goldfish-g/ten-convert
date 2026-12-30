@@ -7,6 +7,7 @@ import { CHANGES, compareVersions, gainsFrom, type Change, type GameTraits } fro
 import { documentsOf } from '../src/documents.ts';
 import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts';
 import { madeFor } from '../src/level/index.ts';
+import { missingCommand, needsNewerEngine, NEWER_ENGINE } from '../src/newer-engine.ts';
 import { needsOwnEngine, OWN_ENGINE } from '../src/own-engine.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
@@ -96,4 +97,45 @@ test('a game that only runs in its author\'s engine is refused, with a sentence 
 	// Any other game goes on, here to a level that is none.
 	assert.notEqual((await refusal('loadScreenFile')).message, OWN_ENGINE);
 	assert.equal(needsOwnEngine(flow('loadScreenFile')), false);
+});
+
+test('a game made for a newer TombEngine is refused, by what its first scripts call', async () => {
+	const missing = (gameflow: string, others: Record<string, string> = {}) => missingCommand(
+		Object.entries({ 'Scripts/Gameflow.lua': gameflow, ...others }).map(([path, text]) => ({ path, text: async () => text })));
+	const settings = (line: string) => missing('', { 'Scripts/Settings.lua': `local settings = Flow.Settings.new()\n${line}\nFlow.SetSettings(settings)` });
+
+	// As in 3989 and 3988.
+	assert.equal(await missing('Flow.EnableLoadSave(true)\nFlow.EnableMultiplayer(true)'), 'EnableMultiplayer');
+	assert.equal(await missing('TEN.Flow.EnableMultiplayer(true)'), 'EnableMultiplayer');
+	assert.equal(await settings('settings.UI.titleLogoScale = 0.4\nsettings.Physics.gravity = ControlMode.DEFAULT'), 'ControlMode');
+	assert.equal(await settings('settings.Input.controlMode = 1'), 'Input');
+	assert.equal(await missing('do\n\tlocal level = Flow.NewKind.LEVEL\nend'), 'NewKind');
+
+	// What the engine passes over, or the game does without.
+	assert.equal(await settings('settings.UI.titleLogoScales = 0.4'), null);
+	assert.equal(await missing('if Flow.EnableMultiplayer then\n\tFlow.EnableMultiplayer(true)\nend'), null);
+	assert.equal(await missing('local many = Flow.IsMany and Flow.IsMany()\nFlow.AddLevel(title)'), null);
+	assert.equal(await missing('local many = Flow.IsMany and Flow.IsMany()\nFlow.EnableMultiplayer(true)'), 'EnableMultiplayer');
+	assert.equal(await missing('-- Flow.EnableMultiplayer(true)\n--[[\nFlow.EnableMultiplayer(true)\n]]\nprint("Flow.EnableMultiplayer(true)")'), null);
+	assert.equal(await missing('LevelFuncs.Join = function() Flow.EnableMultiplayer(true) end\nfor i = 1, 0 do Flow.Later(i) end'), null);
+	assert.equal(await missing('Flow.AddLevel(title)', { 'Scripts/Levels/a.lua': 'Flow.EnableMultiplayer(true)' }), null);
+
+	// The game's own names, given their value in any of its scripts.
+	assert.equal(await missing('level.levelFile = "Data/a.ten"'), null);
+	assert.equal(await missing('local a, Menu = 1, require("Menu")\nMenu.Show()'), null);
+	assert.equal(await missing('require("Engine.Tools")\nTools.Show()', { 'Scripts/Engine/Tools.lua': 'Tools = {}' }), null);
+	assert.equal(await missing('require("Engine.Tools")\nTools.Show()', { 'Scripts/Engine/Tools.lua': '_G["Tools"] = {}' }), null);
+	assert.equal(await missing('require("Engine.Tools")\nFlow.Show()', { 'Scripts/Engine/Tools.lua': 'function Flow.Show() end' }), null);
+
+	// The converter refuses it. A game from before 2.0 calls what is gone, not what is new.
+	const game = (version: number[]): GameFile[] => [
+		{ path: 'Game/Scripts/Gameflow.lua', size: 100, read: async () => new Blob(['Flow.EnableMultiplayer(true)']) },
+		{ path: 'Game/Data/a.ten', size: 100, read: async () => new Blob([new Uint8Array([0x54, 0x45, 0x4e, 0, ...version, 0, ...new Uint8Array(92)])]) },
+	];
+	const refusal = (version: number[]) => convertGame(game(version), {} as never).then(() => null, error => error);
+	const newer = await refusal([2, 0, 2]);
+	assert.ok(newer instanceof UnplayableGameError);
+	assert.equal(newer.message, NEWER_ENGINE);
+	assert.notEqual((await refusal([1, 7, 4]))?.message, NEWER_ENGINE);
+	assert.equal(await needsNewerEngine(undefined, [{ path: 'scripts/gameflow.lua', text: async () => 'Flow.EnableMultiplayer(true)' }]), true);
 });
