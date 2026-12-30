@@ -80,7 +80,7 @@ engine does by it so far (`MadeFor` in its `Shaders` and `Renderer`):
 | 1.7 to 1.11.1 | statics receive shadows |
 | before 1.11 | the yellow light and the grain of items in the menus |
 | before 1.10.1 | faces without a direction (normals, tangents or binormals Tomb Editor wrote as not a number, or nothing, a few in most levels) get no light but the room's; since then they are lit as if they faced the camera. Before 1.3, only the normals count for objects |
-| before 1.10 | shine of at most 1, that of spot lights with the cone of 1.5 |
+| before 1.10 | shine of at most 1, that of spot lights with the cone of 1.5; items in the menus go by their normals alone, so a corner without a tangent does not turn its face black |
 | before 1.9.2 | the light of a room gives objects at most 1, a shadow lamp takes no more than that |
 | before 1.8 | smoke and other sprites in fog bulbs |
 | before 1.7.1 | round shadows, darker |

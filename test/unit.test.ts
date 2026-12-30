@@ -78,6 +78,10 @@ test('the shaders a game came with say which TombEngine it was made for', () => 
 	assert.equal(gainsFrom('1.1.0', made('1.11.1')), true);
 	assert.equal(gainsFrom('1.1.0', made('1.7.4', '2.0.2')), true);
 	assert.equal(gainsFrom('1.1.0', made('2.0.0', '2.0.2')), false);
+	// The menus' shader comes with the engine, except to games with shaders of their own.
+	assert.equal(gainsFrom('1.5.0', made('1.9.2')), false);
+	assert.equal(gainsFrom('1.5.0', { ...made('1.7.4', '1.9.2'), shaders: true }), true);
+	assert.equal(gainsFrom('1.5.0', { ...made('1.11.1'), shaders: true }), false);
 });
 
 test('the version has a line that says what it changed', () => {

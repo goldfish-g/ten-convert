@@ -40,6 +40,12 @@ export const CHANGES: Change[] = [
 		// Levels for 1.5 say 1.7.2. A newer game may still have an older title level.
 		concerns: game => game.levels.every(level => compareVersions(level, '1.7.2') < 0),
 	},
+	{
+		version: '1.6.0',
+		what: 'Items in the menus of games made before TombEngine 1.10 have no black faces any more.',
+		// The engine draws them so. Only a game with shaders of its own brings along the one for the menus.
+		concerns: game => game.shaders && game.levels.every(level => compareVersions(level, '1.10') < 0),
+	},
 ];
 
 // Below 0 when version a is older than b.
