@@ -66,13 +66,16 @@ type Layout = Exclude<MigratedLevel['layout'], OldLayout>;
 const LAYOUTS_1_10: Layout[] = ['1.10', '1.11', '1.11 test build'];
 const LAYOUTS_1_11: Layout[] = ['1.11', '1.11 test build', '1.10'];
 
-function migrateBlocks(geometry: Uint8Array, dynamic: Uint8Array, layout: Layout, report: MigrationReport) {
+// TombEngine 1.5 (see madeFor), the first with pictures between the game's steps.
+const HIGH_FRAMERATE = 50;
+
+function migrateBlocks(geometry: Uint8Array, dynamic: Uint8Array, layout: Layout, report: MigrationReport, engine: number) {
 	if (layout === '1.8')
 		geometry = migrateGeometryBlock1_8(geometry);
 	if (layout === '1.8' || layout === '1.9')
 		geometry = migrateGeometryBlock1_9(geometry);
 	if (layout === '1.8' || layout === '1.9' || layout === '1.10')
-		geometry = migrateGeometryBlock1_10(geometry, report);
+		geometry = migrateGeometryBlock1_10(geometry, report, engine < HIGH_FRAMERATE);
 	const migrated = migrateGeometryBlock(geometry, report);
 	// The third block didn't change from 1.8 to 1.11's test builds.
 	const flybys = layout === '1.11' ? '1.11' : '1.10';
@@ -90,7 +93,7 @@ async function migrateOldLevel(file: Blob, container: LevelContainer, engine: nu
 		let blocks;
 		try {
 			split = splitLevel1_5(data, layout);
-			blocks = migrateBlocks(split.geometry, split.dynamic, '1.8', report);
+			blocks = migrateBlocks(split.geometry, split.dynamic, '1.8', report, engine);
 		} catch (error) {
 			if (!(error instanceof LevelDataError))
 				throw error;
@@ -147,7 +150,7 @@ export async function migrateLevel(file: Blob, options: MigrateOptions = {}): Pr
 		const report: MigrationReport = { notes: [], animations: 0, keyframes: 0, frames: 0 };
 		let blocks;
 		try {
-			blocks = migrateBlocks(geometry, dynamic, layout, report);
+			blocks = migrateBlocks(geometry, dynamic, layout, report, engine);
 		} catch (error) {
 			if (!(error instanceof LevelDataError))
 				throw error;

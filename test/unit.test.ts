@@ -7,6 +7,7 @@ import { CHANGES, compareVersions, gainsFrom, type Change, type GameTraits } fro
 import { documentsOf } from '../src/documents.ts';
 import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts';
 import { madeFor } from '../src/level/index.ts';
+import { findJumps, type PlayedAnimation } from '../src/level/jumps.ts';
 import { missingCommand, needsNewerEngine, NEWER_ENGINE } from '../src/newer-engine.ts';
 import { hasOnlinePlay, unpackedSize } from '../src/needs.ts';
 import { needsOwnEngine, OWN_ENGINE, unknownLevelField } from '../src/own-engine.ts';
@@ -172,4 +173,50 @@ test('a game made for a newer TombEngine is refused, by what its first scripts c
 	assert.equal(newer.message, NEWER_ENGINE);
 	assert.notEqual((await refusal([1, 7, 4]))?.message, NEWER_ENGINE);
 	assert.equal(await needsNewerEngine(undefined, [{ path: 'scripts/gameflow.lua', text: async () => 'Flow.EnableMultiplayer(true)' }]), true);
+});
+
+test('a thing\'s animation jumps back where it takes back in one step the way it went', () => {
+	const STEPS = 1219; // ID_ANIMATING20.
+	// An animation of one bone, by where it is and how far it is turned (degrees) in each frame.
+	const animation = (places: number[], turns: number[] = places.map(() => 0), more: Partial<PlayedAnimation> = {}): PlayedAnimation => ({
+		endFrame: places.length - 1,
+		next: 0,
+		nextFrame: 0,
+		moves: false,
+		pose: frame => {
+			const half = turns[frame] * Math.PI / 360;
+			return { root: [places[frame], 0, 0], bones: [0, Math.sin(half), 0, Math.cos(half)] };
+		},
+		...more,
+	});
+	const range = (count: number, step: number, from = 0) => Array.from({ length: count }, (_, i) => from + i * step);
+	const jumps = (...animations: PlayedAnimation[]) => findJumps(STEPS, animations).map(({ animation, frame }) => [animation, frame]);
+
+	// Steps on their way, as those of the game they were seen in: at the end of the animation, or
+	// before its last frame.
+	const steps = range(31, 11);
+	assert.deepEqual(jumps(animation(steps)), [[0, 30]]);
+	assert.deepEqual(jumps(animation([...range(30, -11, 330), 341])), [[0, 29]]);
+	// One that waits out of sight before it starts over, and one in two animations.
+	assert.deepEqual(jumps(animation([...range(50, 100), 4900, 4900, 4900, 0, 0, 0])), [[0, 52]]);
+	assert.deepEqual(jumps(animation(range(20, 11), undefined, { next: 1 }), animation(range(20, 11, 220))), [[1, 19]]);
+	// A fan of four blades that turns by one of them.
+	const still = range(30, 0);
+	assert.deepEqual(jumps(animation(still, range(30, 3))), [[0, 29]]);
+
+	// One that goes round, or to and fro, or plays once and stays.
+	assert.deepEqual(jumps(animation(still, range(30, 12))), []);
+	assert.deepEqual(jumps(animation([...range(30, 11), ...range(30, -11, 319)])), []);
+	assert.deepEqual(jumps(animation(steps, undefined, { nextFrame: 30 })), []);
+	// What its animation moves along, and creatures.
+	assert.deepEqual(jumps(animation(steps, undefined, { moves: true })), []);
+	assert.deepEqual(findJumps(100, [animation(steps)]), []);
+	// Animations without frames, or that lead nowhere.
+	assert.deepEqual(jumps(animation([])), []);
+	assert.deepEqual(jumps(animation(steps, undefined, { next: 7 })), []);
+
+	// Games made before 1.5 gain from it.
+	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.7.1'] }), true);
+	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.7.2', '2.0.2'] }), false);
+	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.11.1', '1.6.8'] }), false);
 });

@@ -135,7 +135,7 @@ interface Keyframe {
 	bones: number[]; // Quaternions, x y z w.
 }
 
-function slerp(a: number[], ai: number, b: number[], bi: number, t: number, out: number[]): void {
+export function slerp(a: ArrayLike<number>, ai: number, b: ArrayLike<number>, bi: number, t: number, out: number[]): void {
 	// As DirectXMath's XMQuaternionSlerp, which 1.11's renderer used.
 	let cos = a[ai] * b[bi] + a[ai + 1] * b[bi + 1] + a[ai + 2] * b[bi + 2] + a[ai + 3] * b[bi + 3];
 	let sign = 1;

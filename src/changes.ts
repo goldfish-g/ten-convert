@@ -34,6 +34,12 @@ export const CHANGES: Change[] = [
 	{ version: '1.3.0', what: 'A game made for a newer TombEngine is told apart.', concerns: () => false },
 	// The same: what it tells is for those who offer the games.
 	{ version: '1.4.0', what: 'It tells what a game needs that not every device has, and any engine an author changed.', concerns: () => false },
+	{
+		version: '1.5.0',
+		what: 'Escalators and the like in games made before TombEngine 1.5 no longer flicker once a turn.',
+		// Levels for 1.5 say 1.7.2. A newer game may still have an older title level.
+		concerns: game => game.levels.every(level => compareVersions(level, '1.7.2') < 0),
+	},
 ];
 
 // Below 0 when version a is older than b.
