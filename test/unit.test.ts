@@ -9,7 +9,8 @@ import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts'
 import { madeFor } from '../src/level/index.ts';
 import { findJumps, type PlayedAnimation } from '../src/level/jumps.ts';
 import { missingCommand, needsNewerEngine, NEWER_ENGINE } from '../src/newer-engine.ts';
-import { needsOwnEngine, OWN_ENGINE } from '../src/own-engine.ts';
+import { hasOnlinePlay, unpackedSize } from '../src/needs.ts';
+import { needsOwnEngine, OWN_ENGINE, unknownLevelField } from '../src/own-engine.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
 const plain: GameTraits = { levels: ['1.7.0'], shaders: false, videos: [], documents: false };
@@ -98,6 +99,39 @@ test('a game that only runs in its author\'s engine is refused, with a sentence 
 	// Any other game goes on, here to a level that is none.
 	assert.notEqual((await refusal('loadScreenFile')).message, OWN_ENGINE);
 	assert.equal(needsOwnEngine(flow('loadScreenFile')), false);
+	// By the versions of its levels: in one as new as the web engine, a field nobody knows may come from a newer TombEngine.
+	assert.equal(needsOwnEngine(flow('dynamicSky'), ['1.7.4', '1.8.1']), true);
+	assert.equal(needsOwnEngine(flow('dynamicSky'), ['1.8.1', '2.0.2']), false);
+	assert.equal(await needsNewerEngine(['2.0.2'], [{ path: 'Scripts/Gameflow.lua', text: async () => flow('dynamicSky') }]), true);
+	assert.equal(await needsNewerEngine(['2.0.2'], [{ path: 'Scripts/Gameflow.lua', text: async () => flow('weatherClustering') }]), false);
+	// Fields of the game's own tables, and what isn't set.
+	assert.equal(unknownLevelField(`local level = TEN.Flow.Level()\nlocal mine = {}\nmine.french = 1\nother.level.french = 2\nif level.french == 1 then end\n-- level.french = 1\nlevel.horizon1.enabled = true`), null);
+	assert.equal(unknownLevelField('coast = Flow.Level.new()\ncoast . french = 1'), 'french');
+});
+
+test('a game with online play is told by the network library its scripts load', async () => {
+	const online = (scripts: Record<string, string>) => hasOnlinePlay(Object.entries(scripts).map(([path, text]) => ({ path, text: async () => text })));
+	const flow = 'local level = Level.new()\nlevel.scriptFile = "Scripts\\\\Levels\\\\Town.lua"';
+	assert.equal(await online({ 'Scripts/Gameflow.lua': flow, 'Scripts/Levels/Town.lua': 'local net = require("Net.Client")', 'Scripts/Net/Client.lua': "local socket = require 'socket.core'" }), true);
+	assert.equal(await online({ 'Scripts/Gameflow.lua': flow, 'Scripts/Levels/Town.lua': 'local Timer = require("Engine.Timer")', 'Scripts/Engine/Timer.lua': 'return {}' }), false);
+	// In a comment, or in a script the game doesn't use.
+	assert.equal(await online({ 'Scripts/Gameflow.lua': flow, 'Scripts/Levels/Town.lua': '-- require("socket")', 'Scripts/Net/Client.lua': 'require("socket")' }), false);
+});
+
+test('the size of a level unpacked is told from its first bytes', () => {
+	const head = (version: number[], write: (view: DataView) => void) => {
+		const bytes = new Uint8Array(32);
+		bytes.set([0x54, 0x45, 0x4e, 0, ...version]);
+		write(new DataView(bytes.buffer));
+		return bytes;
+	};
+	const about = (bytes: Uint8Array, size: number) => Math.round(unpackedSize(bytes, size) / 1e6);
+	// From 1.11 on, from 1.6 on, and before that, whatever version it says.
+	assert.equal(about(head([2, 0, 2], view => (view.setBigInt64(16, 300_000_000n, true), view.setBigInt64(24, 90_000_000n, true))), 100_000_032), 331);
+	assert.equal(about(head([1, 8, 1], view => (view.setInt32(16, 300_000_000, true), view.setInt32(20, 90_000_000, true))), 100_000_032), 331);
+	assert.equal(about(head([1, 7, 0], view => (view.setInt32(12, 250_000_000, true), view.setInt32(16, 90_000_000, true))), 90_000_020), 250);
+	assert.equal(about(head([2, 0, 2], () => {}), 10_000_000), 31);
+	assert.equal(unpackedSize(new Uint8Array(32), 1000), 0);
 });
 
 test('a game made for a newer TombEngine is refused, by what its first scripts call', async () => {
@@ -182,7 +216,7 @@ test('a thing\'s animation jumps back where it takes back in one step the way it
 	assert.deepEqual(jumps(animation(steps, undefined, { next: 7 })), []);
 
 	// Games made before 1.5 gain from it.
-	assert.equal(gainsFrom('1.3.0', { ...plain, levels: ['1.7.1'] }), true);
-	assert.equal(gainsFrom('1.3.0', { ...plain, levels: ['1.7.2', '2.0.2'] }), false);
-	assert.equal(gainsFrom('1.3.0', { ...plain, levels: ['1.11.1', '1.6.8'] }), false);
+	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.7.1'] }), true);
+	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.7.2', '2.0.2'] }), false);
+	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.11.1', '1.6.8'] }), false);
 });

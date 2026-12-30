@@ -42,7 +42,8 @@ Of the 88 games 87 convert: 13 made with TombEngine 2.0, 28 with 1.11, 12 with 1
 1.9, 3 with 1.8, 5 with 1.7 and 16 with 1.0.1 to 1.5. The other, Arms Race (3457), is refused:
 it only runs in a TombEngine 1.0.0 its author, JesseG (wolfcheese), changed for it
 (<https://github.com/wolfcheese/ArmsRace>), with weapons that stop time, freeze water, teleport
-Lara and lower her gravity. Its `Scripts/Gameflow.lua` tells (`src/own-engine.ts`).
+Lara and lower her gravity. Its `Scripts/Gameflow.lua` tells, as any
+other game's would: it gives a level a field no TombEngine has (`src/own-engine.ts`).
 
 ## Levels
 
