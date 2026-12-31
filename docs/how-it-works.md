@@ -117,29 +117,44 @@ build of 1.11, which had 1.11's animations and still 1.10's flyby cameras.
 
 ## Videos
 
-Games ship videos of 1080p, 1440p, even 8K, some in HEVC, which most browsers can't
-play, some in Matroska, which Safari can't. `src/video/index.ts` makes them H.264 in MP4
-of at most 1280x720 (or 720x1280), the sound copied as it is (AAC or MP3; other sound
-leaves the video as it is, reported):
+Games ship videos of 1080p, 1440p, even 8K, some in HEVC, which many browsers can't
+play, some in Matroska, which Safari can't. A video stays as its author sent it where it can
+(`src/video/index.ts`):
 
-- H.264 that is stored at that size or smaller, in MP4, is kept as it is;
-- the same in another container is written again as MP4 without decoding it;
-- any other video is decoded, scaled to fit and encoded again;
-- so is one whose pixels aren't square, at the size it is stored: browsers would stretch it
-  (1280x720 to 1920x720 in five videos of 3913), and the Windows engine doesn't.
+- H.264 of at most 1920x1080 (or 1080x1920) in MP4 as it is;
+- the same in another container with its packets put into MP4, nothing decoded: under two
+  seconds for 200 MB;
+- the same with pixels that aren't square with its marks set to square (`src/video/square.ts`).
+  Browsers would stretch it (1280x720 to 1920x720 in four videos of 3913), and the Windows
+  engine doesn't. The numbers are written over in the track's header, the `pasp` box and the
+  SPS, so nothing in the file moves;
+- HEVC of that size where the browser plays it.
 
-Converted videos are named `.mp4`; the web engine finds `Intro.mkv` as `Intro.mp4`.
+Any other video is decoded, scaled to at most 1280x720 (or 720x1280) and encoded again as
+H.264, its sound copied. A video with other sound than AAC or MP3 is left as it is, and
+reported. Packets of sound that hold only zeros, which some recorders write at the end, are
+left out where the container is written anew: Chromium stops a video at one (two of 3946).
 
-The browser's own codecs (WebCodecs) convert where they can: phones encode in hardware.
-Where they can't (Firefox for Android has no WebCodecs; many browsers decode no HEVC;
-some hardware takes no 8K) or fail, `tenvideo` (`tools/video`) does it in WebAssembly:
-FFmpeg's H.264 and HEVC decoders and scaler, and x264, fetched only for a video that
-needs it. Both give the same: browsers encode at a bitrate (no more than most of the
-source's), x264 at a quality. One core of WebAssembly encodes some 20 frames of 720p a
-second (x264 has no assembly there), the browser's codecs many times that.
+Every video that stays is tried in the browser first (`src/video/shows.ts`). A browser that
+can't decode one may play its sound and show nothing, black, or one flat colour, so the
+trial looks for a picture with something in it. Many videos begin in black, so it looks at
+up to eight places before it gives up. What isn't shown is encoded again. Browsers may show
+nothing in a page nobody sees: what fails there is tried again once somebody does. Chromium
+doesn't even load a video there until something has played in the page, so the trial plays a
+small moving picture of its own first.
 
-Of the 116 videos of the 88 TEN games on TRCustoms, 27 are kept, 1 rewritten as MP4 and
-88 encoded again.
+Videos that change their container or are encoded again are named `.mp4`; the web engine
+finds `Intro.mkv` as `Intro.mp4`.
+
+To encode a video, the browser's own codecs (WebCodecs) come first: phones encode in
+hardware. Where the browser can't decode it (HEVC in many), `tenvideo` (`tools/video`) does
+that in WebAssembly, with FFmpeg's H.264 and HEVC decoders and scaler, and the browser still
+encodes. Where it can't encode either, or fails on the way (some hardware takes no 8K),
+`tenvideo` does all of it, with x264. It is fetched only for a video that needs it. Browsers
+encode at a bitrate (no more than most of the source's), x264 at a quality.
+
+Of the 116 videos of the 88 TEN games on TRCustoms, 90 stay as they are, 11 get another
+container, 5 other marks, 5 are encoded again, and 5 are HEVC.
 
 ## Shaders
 

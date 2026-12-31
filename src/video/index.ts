@@ -1,25 +1,27 @@
-// A game's videos, made playable in every browser: H.264 in MP4, at most 1280x720 (or
-// 720x1280), the sound copied as it is. Games ship 1080p, 1440p and even 8K videos, some
-// in HEVC, which most browsers can't play, and some in Matroska, which Safari can't.
+// A game's videos, made playable in every browser. Games ship 1080p, 1440p and even 8K videos,
+// some in HEVC, which many browsers can't play, and some in Matroska, which Safari can't.
 //
-// A video already H.264 of that size in MP4 is kept as it is, one in another container is
-// rewritten as MP4 without decoding it, and any other is decoded, scaled and encoded again.
+// A video stays as its author sent it where it can: H.264 of at most 1920x1080 (or 1080x1920)
+// in MP4 as it is, in another container with its packets put into MP4, nothing decoded. The
+// browser has to show each of these once (VideoOptions.shows). So has HEVC, which some play.
+// Any other video is decoded, scaled to 720p and encoded again as H.264, its sound copied.
 //
 // Some videos ask for their pixels to be stretched (1280x720 stored, 1920x720 shown). The
 // Windows engine doesn't: VLC hands it the frames as stored, without the shape of their pixels
-// (vout_display_New and vmem.c). Browsers do, so these are encoded again with square pixels,
-// at the size stored.
+// (vout_display_New and vmem.c). Browsers do, so such a file is made to say that its pixels
+// are square (square.ts).
 
 import {
-	ALL_FORMATS, BlobSource, Conversion, EncodedAudioPacketSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource,
-	Input, Mp4OutputFormat, Output, StreamTarget,
+	ALL_FORMATS, BlobSource, canEncodeVideo, Conversion, EncodedAudioPacketSource, EncodedPacket, EncodedPacketSink,
+	EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, StreamTarget, VideoSample, VideoSampleSource,
 	type InputAudioTrack, type InputVideoTrack, type StreamTargetChunk,
 } from 'mediabunny';
-import { TenVideoDecoder, TenVideoEncoder, type TenVideoModule } from './tenvideo.ts';
+import { squarePixels } from './square.ts';
+import { TenVideoDecoder, TenVideoEncoder, TenVideoPicture, type FrameColours, type TenVideoModule, type TenVideoPacket } from './tenvideo.ts';
 
-// The largest size videos keep: 720p.
-export const MAX_LONG_SIDE = 1280;
-export const MAX_SHORT_SIDE = 720;
+// The largest size a video is kept in, and the largest it is encoded in.
+const KEPT = { long: 1920, short: 1080 };
+const ENCODED = { long: 1280, short: 720 };
 
 // Encoder settings: x264's quality factor and preset, the peak bitrate per pixel and frame
 // (at 30 frames a second; higher rates get less per frame), seconds between key frames.
@@ -40,7 +42,9 @@ const PLAYABLE_AUDIO = new Set(['aac', 'mp3']);
 // H.264 profiles every browser plays: Baseline, Main, Extended, High (8 bits, 4:2:0).
 const PLAYABLE_AVC_PROFILES = new Set([66, 77, 88, 100]);
 
-export type VideoAction = 'keep' | 'remux' | 'transcode' | 'unsupported';
+// What is done with a video: nothing, its marks set to square pixels, its packets put into MP4,
+// or all of it encoded again.
+export type VideoAction = 'keep' | 'square' | 'remux' | 'transcode' | 'unsupported';
 
 export interface VideoPlan {
 	action: VideoAction;
@@ -48,25 +52,31 @@ export interface VideoPlan {
 	reason: string;
 	// width and height: as browsers show it (pixels made square), before rotation; coded: as stored.
 	source: {
-		container: string; codec: string; width: number; height: number; coded: [number, number];
+		container: string; codec: string; width: number; height: number; coded: [number, number]; rotation: InputVideoTrack['rotation'];
 		frameRate: number; duration: number; bitrate: number;
 	};
-	// The size encoded, square pixels, before rotation (transcode only).
+	// The size it has in the package, square pixels, before rotation.
 	width: number;
 	height: number;
+	// Only some browsers play it (HEVC): it is encoded again unless this one shows it.
+	unsure?: true;
 }
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 
-const fits = (width: number, height: number) =>
-	Math.max(width, height) <= MAX_LONG_SIDE && Math.min(width, height) <= MAX_SHORT_SIDE;
+const within = (limit: { long: number; short: number }, width: number, height: number) =>
+	Math.max(width, height) <= limit.long && Math.min(width, height) <= limit.short;
 
-// The size a video is scaled to: its own when it fits, else the largest that does.
+// The size a video is encoded in: its own when it fits, else the largest that does.
 export function targetSize(width: number, height: number): [number, number] {
-	const long = Math.max(width, height);
-	const short = Math.min(width, height);
-	const scale = Math.min(1, MAX_LONG_SIDE / long, MAX_SHORT_SIDE / short);
-	return scale === 1 ? [even(width), even(height)] : [even(width * scale), even(height * scale)];
+	const scale = Math.min(1, ENCODED.long / Math.max(width, height), ENCODED.short / Math.min(width, height));
+	return [even(width * scale), even(height * scale)];
+}
+
+// The plan to encode a video again that would otherwise be kept.
+export function encoded(plan: VideoPlan, reason: string): VideoPlan {
+	const [width, height] = targetSize(plan.width, plan.height);
+	return { action: 'transcode', reason, source: plan.source, width, height };
 }
 
 function avcProfile(codecString: string | null): number | null {
@@ -80,7 +90,7 @@ export async function planVideo(input: Input, fileSize: number): Promise<VideoPl
 	const video = await input.getPrimaryVideoTrack();
 	const audio = await input.getPrimaryAudioTrack();
 	const source: VideoPlan['source'] = {
-		container: format.name, codec: 'none', width: 0, height: 0, coded: [0, 0], frameRate: 0, duration: 0, bitrate: 0,
+		container: format.name, codec: 'none', width: 0, height: 0, coded: [0, 0], rotation: 0, frameRate: 0, duration: 0, bitrate: 0,
 	};
 	const plan = (action: VideoAction, reason: string, width = 0, height = 0): VideoPlan =>
 		({ action, reason, source, width, height });
@@ -90,6 +100,7 @@ export async function planVideo(input: Input, fileSize: number): Promise<VideoPl
 	// The size before rotation, as the frames are coded and scaled.
 	const rotated = video.rotation % 180 !== 0;
 	source.codec = video.codec ?? 'unknown';
+	source.rotation = video.rotation;
 	source.width = rotated ? video.displayHeight : video.displayWidth;
 	source.height = rotated ? video.displayWidth : video.displayHeight;
 	source.coded = [video.codedWidth, video.codedHeight];
@@ -104,23 +115,53 @@ export async function planVideo(input: Input, fileSize: number): Promise<VideoPl
 
 	// A pixel more or less is rounding, or a video cut a little off square.
 	const stretched = Math.abs(source.width - source.coded[0]) > 1 || Math.abs(source.height - source.coded[1]) > 1;
-	const [width, height] = stretched ? targetSize(source.coded[0], source.coded[1]) : targetSize(source.width, source.height);
-	const profile = avcProfile(await video.getCodecParameterString());
-	if (video.codec === 'hevc')
-		return plan('transcode', 'HEVC', width, height);
-	if (profile === null || !PLAYABLE_AVC_PROFILES.has(profile))
-		return plan('transcode', `H.264 profile ${profile ?? 'unknown'}`, width, height);
-	if (!fits(...source.coded))
-		return plan('transcode', `${source.coded[0]}x${source.coded[1]}`, width, height);
-	if (stretched)
-		return plan('transcode', `${source.coded[0]}x${source.coded[1]} stretched to ${source.width}x${source.height}`, width, height);
-	if (!(format.name === 'MP4' || format.name === 'mp4'))
-		return plan('remux', format.name, width, height);
-	return plan('keep', 'H.264 in MP4 within 720p', width, height);
+	const [width, height] = stretched ? source.coded : [source.width, source.height];
+	const encode = (reason: string) => encoded(plan('transcode', reason, width, height), reason);
+	const size = `${source.coded[0]}x${source.coded[1]}`;
+	if (video.codec === 'avc') {
+		const profile = avcProfile(await video.getCodecParameterString());
+		if (profile === null || !PLAYABLE_AVC_PROFILES.has(profile))
+			return encode(`H.264 profile ${profile ?? 'unknown'}`);
+	}
+	if (!within(KEPT, ...source.coded))
+		return encode(video.codec === 'hevc' ? `HEVC, ${size}` : size);
+
+	const inMp4 = format.name === 'MP4' || format.name === 'mp4';
+	if (stretched) {
+		// Only the marks of H.264 in MP4 are known.
+		const reason = `${size} stretched to ${source.width}x${source.height}`;
+		return inMp4 && video.codec === 'avc' ? plan('square', reason, width, height) : encode(reason);
+	}
+	const kept = inMp4 ? plan('keep', `${video.codec === 'hevc' ? 'HEVC' : 'H.264'} in MP4 within 1080p`, width, height)
+		: plan('remux', format.name, width, height);
+	return video.codec === 'hevc' ? { ...kept, unsure: true } : kept;
 }
 
 export function openVideo(blob: Blob): Input {
 	return new Input({ formats: ALL_FORMATS, source: new BlobSource(blob) });
+}
+
+// The bitrate an encoded video is estimated at until it is encoded: at most, as Chromium's own
+// encoder makes 4.2 Mbit/s of 1440p with 60 frames a second.
+const ESTIMATED_BITRATE = 4_500_000;
+
+// The size an encoded video is estimated at, from its length in seconds and the size it was sent in.
+export const encodedSize = (duration: number, sent: number) => Math.min(sent, Math.round(duration * ESTIMATED_BITRATE / 8));
+
+// The size a video has in the package at most, told from its first bytes alone where they say that
+// it is encoded again: for those who tell what a game takes without having all of it.
+export async function sizeFromHead(head: Blob, size: number): Promise<number> {
+	let input: ReturnType<typeof openVideo> | undefined;
+	try {
+		input = openVideo(head);
+		const video = await input.getPrimaryVideoTrack();
+		const duration = await input.getDurationFromMetadata();
+		return video !== null && duration !== null && !within(KEPT, video.codedWidth, video.codedHeight) ? encodedSize(duration, size) : size;
+	} catch {
+		return size;
+	} finally {
+		input?.dispose();
+	}
 }
 
 // Writes made by the MP4 writer, as a Blob: appended in parts, earlier bytes replaced where
@@ -174,6 +215,9 @@ export interface VideoOptions {
 	webCodecs?: boolean;
 	// The WebAssembly transcoder, loaded only when a video needs it.
 	tenVideo(): Promise<TenVideoModule>;
+	// Whether the browser shows this video, at this size as shown (shows.ts, in the page). Without
+	// it H.264 is taken to be shown, and HEVC not.
+	shows?(video: Blob, width: number, height: number): Promise<boolean>;
 	// Share of the video done, 0..1.
 	onProgress?(fraction: number): void;
 }
@@ -184,8 +228,32 @@ const bytes = (source: AllowSharedBufferSource | undefined): Uint8Array =>
 			: ArrayBuffer.isView(source) ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
 				: new Uint8Array(source);
 
+interface OpenVideo {
+	input: Input;
+	video: InputVideoTrack;
+	audio: InputAudioTrack | null;
+}
+
+const newOutput = (builder: BlobBuilder) =>
+	new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new StreamTarget(builder.writable) });
+
+// Whether a packet of sound holds nothing but zeros, as some recorders write at the end. It is no
+// sound: AAC ends each packet, and MP3 begins it, with bits that are set. Most players pass it
+// over, but Chromium stops the video there, which then doesn't repeat either.
+const isEmpty = (packet: EncodedPacket) => packet.data.every(byte => byte === 0);
+
+async function hasEmptySound({ audio }: OpenVideo): Promise<boolean> {
+	if (audio !== null) {
+		for await (const packet of new EncodedPacketSink(audio).packets()) {
+			if (isEmpty(packet))
+				return true;
+		}
+	}
+	return false;
+}
+
 // Adds the sound to the output alongside the video: packets up to a time at each call, as
-// MP4 interleaves them.
+// MP4 interleaves them. Empty ones are left out.
 class AudioCopy {
 	private readonly track: InputAudioTrack | null;
 	private readonly source: EncodedAudioPacketSource | null = null;
@@ -194,15 +262,19 @@ class AudioCopy {
 	private done: boolean;
 	private first = true;
 
-	constructor(output: Output, track: InputAudioTrack | null) {
+	constructor(track: InputAudioTrack | null) {
 		this.track = track;
 		this.done = track === null;
 		if (track === null)
 			return;
 
 		this.source = new EncodedAudioPacketSource(track.codec!);
-		output.addAudioTrack(this.source);
 		this.packets = new EncodedPacketSink(track).packets();
+	}
+
+	addTo(output: Output): void {
+		if (this.source !== null)
+			output.addAudioTrack(this.source);
 	}
 
 	async until(time: number): Promise<void> {
@@ -213,6 +285,8 @@ class AudioCopy {
 					this.done = true;
 					break;
 				}
+				if (isEmpty(result.value))
+					continue;
 				this.next = result.value;
 			}
 			if (this.next.timestamp > time)
@@ -229,12 +303,13 @@ class AudioCopy {
 }
 
 // Rewrites the video's packets into MP4, decoding nothing.
-async function remux(input: Input, video: InputVideoTrack, audio: InputAudioTrack | null, onProgress: (time: number) => void): Promise<Blob> {
+async function remux({ video, audio }: OpenVideo, onProgress: (time: number) => void): Promise<Blob> {
 	const builder = new BlobBuilder();
-	const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new StreamTarget(builder.writable) });
+	const output = newOutput(builder);
 	const videoSource = new EncodedVideoPacketSource(video.codec!);
 	output.addVideoTrack(videoSource, { rotation: video.rotation });
-	const audioCopy = new AudioCopy(output, audio);
+	const sound = new AudioCopy(audio);
+	sound.addTo(output);
 	await output.start();
 
 	const config = (await video.getDecoderConfig())!;
@@ -242,109 +317,204 @@ async function remux(input: Input, video: InputVideoTrack, audio: InputAudioTrac
 	for await (const packet of new EncodedPacketSink(video).packets()) {
 		await videoSource.add(packet, first ? { decoderConfig: config } : undefined);
 		first = false;
-		await audioCopy.until(packet.timestamp);
+		await sound.until(packet.timestamp);
 		onProgress(packet.timestamp);
 	}
-	await audioCopy.until(Infinity);
+	await sound.until(Infinity);
 	await output.finalize();
 	return builder.finish();
 }
 
-// Decodes, scales and encodes the video in WebAssembly; the sound is copied.
-async function transcodeInWasm(module: TenVideoModule, plan: VideoPlan, input: Input, video: InputVideoTrack,
-	audio: InputAudioTrack | null, onProgress: (time: number) => void): Promise<Blob> {
-	const builder = new BlobBuilder();
-	const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new StreamTarget(builder.writable) });
-	const videoSource = new EncodedVideoPacketSource('avc');
-	output.addVideoTrack(videoSource, { rotation: video.rotation, frameRate: plan.source.frameRate || undefined });
-	const audioCopy = new AudioCopy(output, audio);
-	await output.start();
+const frameRateOf = ({ source: { frameRate } }: VideoPlan) => frameRate > 0 && Number.isFinite(frameRate) ? frameRate : 30;
 
+// What the browser's encoder is given: codec, bitrate and seconds between key frames.
+const browserEncoding = (plan: VideoPlan) => ({
+	codec: 'avc' as const,
+	bitrate: Math.round(Math.min(plan.width * plan.height * BROWSER_BITS_PER_PIXEL * 30 * Math.sqrt(frameRateOf(plan) / 30),
+		Math.max(plan.source.bitrate * BROWSER_SHARE_OF_SOURCE, BROWSER_MIN_BITRATE))),
+	keyFrameInterval: KEY_INTERVAL,
+});
+
+// Scales the frame the decoder holds, encodes it and adds it to the output. Times are in
+// microseconds, and frames come in the order they are shown.
+interface FrameEncoder {
+	add(timestamp: number, duration: number): Promise<void>;
+	// Adds what the encoder still holds.
+	finish(): Promise<void>;
+	close(): void;
+}
+
+// x264 in WebAssembly.
+class OwnEncoder implements FrameEncoder {
+	private readonly source = new EncodedVideoPacketSource('avc');
+	private readonly module: TenVideoModule;
+	private readonly plan: VideoPlan;
+	private readonly decoder: TenVideoDecoder;
+	private readonly sound: AudioCopy;
+	private encoder: TenVideoEncoder | null = null;
+	// Durations of the frames by timestamp, for the packets that carry them.
+	private readonly durations = new Map<number, number>();
+	private latest = 0;
+	private first = true;
+
+	constructor(module: TenVideoModule, plan: VideoPlan, decoder: TenVideoDecoder, output: Output, sound: AudioCopy) {
+		this.module = module;
+		this.plan = plan;
+		this.decoder = decoder;
+		this.sound = sound;
+		output.addVideoTrack(this.source, { rotation: plan.source.rotation, frameRate: plan.source.frameRate || undefined });
+	}
+
+	async add(timestamp: number, duration: number): Promise<void> {
+		if (this.encoder === null) {
+			const { width, height } = this.plan;
+			const frameRate = frameRateOf(this.plan);
+			this.encoder = new TenVideoEncoder(this.module, {
+				width, height, frameRate, quality: QUALITY, keyInterval: KEY_INTERVAL, preset: PRESET,
+				maxKbps: Math.round(width * height * PEAK_BITS_PER_PIXEL * 30 * Math.sqrt(frameRate / 30) / 1000),
+			}, this.decoder.frameColours);
+		}
+		this.durations.set(timestamp, duration);
+		const packet = this.encoder.encode(this.decoder);
+		if (packet !== null)
+			await this.write(packet);
+	}
+
+	async finish(): Promise<void> {
+		for (let packet = this.encoder!.flush(); packet !== null; packet = this.encoder!.flush())
+			await this.write(packet);
+	}
+
+	close(): void {
+		this.encoder?.close();
+	}
+
+	private async write({ data, timestamp, key }: TenVideoPacket): Promise<void> {
+		const duration = this.durations.get(timestamp) ?? 1e6 / frameRateOf(this.plan);
+		this.durations.delete(timestamp);
+		const packet = new EncodedPacket(data, key ? 'key' : 'delta', timestamp / 1e6, duration / 1e6);
+		await this.source.add(packet, this.first ? {
+			decoderConfig: {
+				codec: this.encoder!.codec, codedWidth: this.plan.width, codedHeight: this.plan.height, description: this.encoder!.record,
+			},
+		} : undefined);
+		this.first = false;
+		this.latest = Math.max(this.latest, timestamp / 1e6);
+		await this.sound.until(this.latest);
+	}
+}
+
+// Colours as WebCodecs names them, by their numbers in ISO/IEC 23091-2. Others are left out.
+const PRIMARIES: Record<number, string> = { 1: 'bt709', 5: 'bt470bg', 6: 'smpte170m', 9: 'bt2020', 12: 'smpte432' };
+const TRANSFERS: Record<number, string> = { 1: 'bt709', 6: 'smpte170m', 13: 'iec61966-2-1', 16: 'pq', 18: 'hlg' };
+const MATRICES: Record<number, string> = { 1: 'bt709', 5: 'bt470bg', 6: 'smpte170m', 9: 'bt2020-ncl' };
+
+const colourSpaceOf = ({ primaries, transfer, matrix }: FrameColours) => ({
+	primaries: PRIMARIES[primaries], transfer: TRANSFERS[transfer], matrix: MATRICES[matrix], fullRange: false,
+}) as VideoColorSpaceInit;
+
+// The browser's encoder.
+class BrowserEncoder implements FrameEncoder {
+	private readonly source: VideoSampleSource;
+	private readonly picture: TenVideoPicture;
+	private readonly plan: VideoPlan;
+	private readonly decoder: TenVideoDecoder;
+	private readonly sound: AudioCopy;
+
+	constructor(module: TenVideoModule, plan: VideoPlan, decoder: TenVideoDecoder, output: Output, sound: AudioCopy) {
+		this.source = new VideoSampleSource(browserEncoding(plan));
+		this.picture = new TenVideoPicture(module, plan.width, plan.height);
+		this.plan = plan;
+		this.decoder = decoder;
+		this.sound = sound;
+		output.addVideoTrack(this.source, { rotation: plan.source.rotation, frameRate: plan.source.frameRate || undefined });
+	}
+
+	async add(timestamp: number, duration: number): Promise<void> {
+		const sample = new VideoSample(this.picture.scale(this.decoder), {
+			format: 'I420', codedWidth: this.plan.width, codedHeight: this.plan.height,
+			timestamp: timestamp / 1e6, duration: duration / 1e6, colorSpace: colourSpaceOf(this.decoder.frameColours),
+		});
+		try {
+			await this.source.add(sample);
+		} finally {
+			sample.close();
+		}
+		await this.sound.until(timestamp / 1e6);
+	}
+
+	// Finishing the output does it.
+	async finish(): Promise<void> {}
+
+	close(): void {
+		this.picture.close();
+	}
+}
+
+// Decodes the video in WebAssembly, and encodes it there or with the browser's encoder; the
+// sound is copied.
+async function transcodeInWasm(module: TenVideoModule, Encoder: typeof OwnEncoder | typeof BrowserEncoder, plan: VideoPlan,
+	{ video, audio }: OpenVideo, onProgress: (time: number) => void): Promise<Blob> {
+	const builder = new BlobBuilder();
+	const output = newOutput(builder);
 	const config = (await video.getDecoderConfig())!;
 	const decoder = new TenVideoDecoder(module, video.codec === 'hevc', bytes(config.description));
-	let encoder: TenVideoEncoder | null = null;
-	const frameRate = plan.source.frameRate > 0 && Number.isFinite(plan.source.frameRate) ? plan.source.frameRate : 30;
-	const pixels = plan.width * plan.height;
-	const maxKbps = Math.round(pixels * PEAK_BITS_PER_PIXEL * 30 * Math.sqrt(frameRate / 30) / 1000);
-
-	// Durations of the frames by timestamp (microseconds), for the packets that carry them.
-	const durations = new Map<number, number>();
-	let latest = 0;
-	let first = true;
-	const add = async (packet: { data: Uint8Array; timestamp: number; key: boolean }) => {
-		const duration = durations.get(packet.timestamp) ?? 1e6 / frameRate;
-		durations.delete(packet.timestamp);
-		const encoded = new EncodedPacket(packet.data, packet.key ? 'key' : 'delta', packet.timestamp / 1e6, duration / 1e6);
-		if (first) {
-			await videoSource.add(encoded, {
-				decoderConfig: { codec: encoder!.codec, codedWidth: plan.width, codedHeight: plan.height, description: encoder!.record },
-			});
-			first = false;
-		} else {
-			await videoSource.add(encoded);
-		}
-		latest = Math.max(latest, packet.timestamp / 1e6);
-		await audioCopy.until(latest);
-	};
-	const takeFrames = async () => {
-		while (decoder.receive()) {
-			const timestamp = decoder.frameTimestamp;
-			if (!Number.isFinite(timestamp))
-				continue;
-			if (encoder === null) {
-				encoder = new TenVideoEncoder(module, {
-					width: plan.width, height: plan.height, frameRate, quality: QUALITY, maxKbps,
-					keyInterval: KEY_INTERVAL, preset: PRESET,
-				}, decoder.frameColours);
-			}
-			const duration = decoder.frameDuration;
-			durations.set(timestamp, duration > 0 ? duration : 1e6 / frameRate);
-			const packet = encoder.encode(decoder);
-			if (packet !== null)
-				await add(packet);
-			onProgress(timestamp / 1e6);
-		}
-	};
-
+	let encoder: FrameEncoder | null = null;
 	try {
+		// The video's track first, as in the source.
+		const sound = new AudioCopy(audio);
+		encoder = new Encoder(module, plan, decoder, output, sound);
+		sound.addTo(output);
+		await output.start();
+
+		let frames = 0;
+		const takeFrames = async () => {
+			while (decoder.receive()) {
+				const timestamp = decoder.frameTimestamp;
+				if (!Number.isFinite(timestamp))
+					continue;
+				const duration = decoder.frameDuration;
+				await encoder!.add(timestamp, duration > 0 ? duration : 1e6 / frameRateOf(plan));
+				frames++;
+				onProgress(timestamp / 1e6);
+			}
+		};
 		for await (const packet of new EncodedPacketSink(video).packets()) {
 			decoder.send(packet.data, Math.round(packet.timestamp * 1e6), Math.round(packet.duration * 1e6), packet.type === 'key');
 			await takeFrames();
 		}
 		decoder.end();
 		await takeFrames();
-		if (encoder === null)
+		if (frames === 0)
 			throw new Error('No frame of the video could be decoded.');
-		for (let packet = (encoder as TenVideoEncoder).flush(); packet !== null; packet = (encoder as TenVideoEncoder).flush())
-			await add(packet);
+		await encoder.finish();
+		await sound.until(Infinity);
+		await output.finalize();
+		return builder.finish();
+	} catch (error) {
+		// Ends the browser's encoder too.
+		await output.cancel().catch(() => {});
+		throw error;
 	} finally {
 		decoder.close();
-		(encoder as TenVideoEncoder | null)?.close();
+		encoder?.close();
 	}
-	await audioCopy.until(Infinity);
-	await output.finalize();
-	return builder.finish();
 }
 
 // Decodes, scales and encodes the video with the browser's own codecs; the sound is copied.
 // Null when the browser can't decode or encode it.
-async function transcodeInBrowser(plan: VideoPlan, input: Input, video: InputVideoTrack,
-	onProgress: (fraction: number) => void): Promise<Blob | null> {
-	if (typeof VideoDecoder === 'undefined' || typeof VideoEncoder === 'undefined')
+async function transcodeInBrowser(plan: VideoPlan, { input, video }: OpenVideo, onProgress: (fraction: number) => void): Promise<Blob | null> {
+	if (typeof VideoDecoder === 'undefined')
 		return null;
 
-	const frameRate = plan.source.frameRate > 0 && Number.isFinite(plan.source.frameRate) ? plan.source.frameRate : 30;
-	const bitrate = Math.round(Math.min(plan.width * plan.height * BROWSER_BITS_PER_PIXEL * 30 * Math.sqrt(frameRate / 30),
-		Math.max(plan.source.bitrate * BROWSER_SHARE_OF_SOURCE, BROWSER_MIN_BITRATE)));
 	// Conversion sizes videos as shown, after rotation.
 	const rotated = video.rotation % 180 !== 0;
 	const builder = new BlobBuilder();
-	const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new StreamTarget(builder.writable) });
 	const conversion = await Conversion.init({
-		input, output, tracks: 'primary', showWarnings: false,
+		input, output: newOutput(builder), tracks: 'primary', showWarnings: false,
 		video: {
-			width: rotated ? plan.height : plan.width, height: rotated ? plan.width : plan.height, fit: 'fill',
-			codec: 'avc', bitrate, keyFrameInterval: KEY_INTERVAL, forceTranscode: true,
+			...browserEncoding(plan), width: rotated ? plan.height : plan.width, height: rotated ? plan.width : plan.height,
+			fit: 'fill', forceTranscode: true,
 		},
 	});
 	if (!conversion.isValid || conversion.discardedTracks.some(discarded => discarded.track.type === 'video'))
@@ -352,59 +522,90 @@ async function transcodeInBrowser(plan: VideoPlan, input: Input, video: InputVid
 
 	conversion.onProgress = onProgress;
 	await conversion.execute();
-	return builder.finish();
+	const made = await builder.finish();
+	// It copies the sound as it is.
+	return withOpen(made, async open => await hasEmptySound(open) ? remux(open, () => {}) : made);
 }
 
 export interface ConvertedVideo {
 	blob: Blob;
-	// What made it: packets copied, the browser's codecs or WebAssembly.
-	by: 'copy' | 'browser' | 'webassembly';
-	// Why the browser's codecs didn't, when WebAssembly did.
+	// What made it: nothing encoded, the browser's codecs, its encoder behind the decoder in
+	// WebAssembly, or WebAssembly alone.
+	by: 'copy' | 'browser' | 'browser encoder' | 'webassembly';
+	// Why the browser did less than it could have.
 	browserFailure?: string;
 }
 
-// The video made playable as the plan says (not for 'keep' or 'unsupported').
-export async function convertVideo(blob: Blob, plan: VideoPlan, options: VideoOptions): Promise<ConvertedVideo> {
-	const duration = plan.source.duration;
-	const onTime = (time: number) => options.onProgress?.(duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0);
-	const open = async () => {
-		const input = openVideo(blob);
-		return { input, video: (await input.getPrimaryVideoTrack())!, audio: await input.getPrimaryAudioTrack() };
-	};
-
-	if (plan.action === 'remux') {
-		const { input, video, audio } = await open();
-		try {
-			return { blob: await remux(input, video, audio, onTime), by: 'copy' };
-		} finally {
-			input.dispose();
-		}
-	}
-	if (plan.action !== 'transcode')
-		throw new Error(`A video to ${plan.action} isn't converted.`);
-
-	let browserFailure: string | undefined;
-	if (options.webCodecs ?? true) {
-		const { input, video } = await open();
-		try {
-			const result = await transcodeInBrowser(plan, input, video, fraction => options.onProgress?.(fraction));
-			if (result !== null)
-				return { blob: result, by: 'browser' };
-			browserFailure = typeof VideoEncoder === 'undefined' ? 'no WebCodecs' : 'not supported';
-		} catch (error) {
-			browserFailure = String(error);
-			// The browser's codecs failed on the way (a size its hardware doesn't take, say):
-			// WebAssembly does it again from the start.
-		} finally {
-			input.dispose();
-		}
-	}
-
-	const { input, video, audio } = await open();
+async function withOpen<T>(blob: Blob, use: (video: OpenVideo) => Promise<T>): Promise<T> {
+	const input = openVideo(blob);
 	try {
-		const result = await transcodeInWasm(await options.tenVideo(), plan, input, video, audio, onTime);
-		return { blob: result, by: 'webassembly', browserFailure };
+		return await use({ input, video: (await input.getPrimaryVideoTrack())!, audio: await input.getPrimaryAudioTrack() });
 	} finally {
 		input.dispose();
 	}
+}
+
+// The video as a plan other than to encode it keeps it. Null when its marks can't be set.
+export async function keptVideo(blob: Blob, plan: VideoPlan, onTime: (time: number) => void = () => {}): Promise<Blob | null> {
+	switch (plan.action) {
+		case 'keep':
+			return blob;
+		case 'square':
+			return squarePixels(blob);
+		case 'remux':
+			return withOpen(blob, open => remux(open, onTime));
+		default:
+			throw new Error(`A video to ${plan.action} isn't kept.`);
+	}
+}
+
+// Whether the browser shows a video kept by this plan.
+export async function isShown(kept: Blob, { width, height, source, unsure }: VideoPlan, { shows }: Pick<VideoOptions, 'shows'>): Promise<boolean> {
+	if (shows === undefined)
+		return unsure !== true;
+	return source.rotation % 180 === 0 ? shows(kept, width, height) : shows(kept, height, width);
+}
+
+// The video made playable as the plan says (not for 'unsupported'). One that would be kept but
+// that the browser doesn't show is encoded again.
+export async function convertVideo(blob: Blob, plan: VideoPlan, options: VideoOptions): Promise<ConvertedVideo> {
+	const { duration } = plan.source;
+	const onTime = (time: number) => options.onProgress?.(duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0);
+	if (plan.action !== 'transcode') {
+		const kept = await keptVideo(blob, plan, onTime);
+		if (kept !== null && await isShown(kept, plan, options))
+			return { blob: kept, by: 'copy' };
+		plan = encoded(plan, 'not shown by this browser');
+	}
+
+	const failures: string[] = [];
+	if ((options.webCodecs ?? true) && typeof VideoEncoder !== 'undefined') {
+		// The browser's codecs may fail on the way (a size its hardware doesn't take, say): the next
+		// way does it again from the start.
+		try {
+			const result = await withOpen(blob, open => transcodeInBrowser(plan, open, fraction => options.onProgress?.(fraction)));
+			if (result !== null)
+				return { blob: result, by: 'browser' };
+			failures.push('its codecs: not supported');
+		} catch (error) {
+			failures.push(`its codecs: ${error}`);
+		}
+		try {
+			const { codec, bitrate } = browserEncoding(plan);
+			if (await canEncodeVideo(codec, { width: plan.width, height: plan.height, bitrate })) {
+				const module = await options.tenVideo();
+				const result = await withOpen(blob, open => transcodeInWasm(module, BrowserEncoder, plan, open, onTime));
+				return { blob: result, by: 'browser encoder', browserFailure: failures.join('; ') };
+			}
+			failures.push('its encoder: not supported');
+		} catch (error) {
+			failures.push(`its encoder: ${error}`);
+		}
+	} else if (options.webCodecs ?? true) {
+		failures.push('no WebCodecs');
+	}
+
+	const module = await options.tenVideo();
+	const result = await withOpen(blob, open => transcodeInWasm(module, OwnEncoder, plan, open, onTime));
+	return { blob: result, by: 'webassembly', browserFailure: failures.join('; ') || undefined };
 }

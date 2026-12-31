@@ -8,7 +8,7 @@ export interface GameTraits {
 	levels: string[];
 	// Whether its author edited the engine's shaders.
 	shaders: boolean;
-	// What was done with its videos, each once: keep, remux, transcode, or unsupported.
+	// What was done with its videos, each once: keep, square, remux, transcode, or unsupported.
 	videos: string[];
 	// Whether it brought a readme or other documents.
 	documents: boolean;
@@ -55,6 +55,8 @@ export const CHANGES: Change[] = [
 		what: 'Games that bring shaders of their own no longer have ground that is too dark on phones and tablets.',
 		concerns: game => game.shaders,
 	},
+	// Not worth a download by itself: the films of a game converted before play as well, in 720p.
+	{ version: '1.9.0', what: 'Films stay as their author sent them where the browser plays them.', concerns: () => false },
 ];
 
 // Below 0 when version a is older than b.

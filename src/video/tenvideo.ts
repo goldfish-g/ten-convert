@@ -16,6 +16,9 @@ export interface TenVideoModule {
 	_tv_frame_primaries(decoder: number): number;
 	_tv_frame_transfer(decoder: number): number;
 	_tv_frame_matrix(decoder: number): number;
+	_tv_picture_open(width: number, height: number): number;
+	_tv_picture_scale(picture: number, decoder: number): number;
+	_tv_picture_close(picture: number): void;
 	_tv_encoder_open(width: number, height: number, frameRate: number, quality: number, maxKbps: number,
 		keyInterval: number, preset: number, primaries: number, transfer: number, matrix: number): number;
 	_tv_encoder_encode(encoder: number, decoder: number): number;
@@ -136,6 +139,34 @@ export class TenVideoDecoder {
 	close(): void {
 		this.module._tv_decoder_close(this.handle);
 		this.buffer.free();
+	}
+}
+
+// The decoder's frames in one size, for an encoder outside.
+export class TenVideoPicture {
+	private readonly module: TenVideoModule;
+	private readonly handle: number;
+	private readonly size: number;
+
+	// width and height are even.
+	constructor(module: TenVideoModule, width: number, height: number) {
+		this.module = module;
+		this.size = width * height * 3 / 2;
+		this.handle = module._tv_picture_open(width, height);
+		if (this.handle === 0)
+			throw new Error(`There is no memory for pictures of ${width}x${height}.`);
+	}
+
+	// The decoder's frame as I420 without gaps, in the limited range. The next one takes its place.
+	scale(decoder: TenVideoDecoder): Uint8Array {
+		const data = this.module._tv_picture_scale(this.handle, decoder.pointer);
+		if (data === 0)
+			throw new Error('A frame could not be scaled.');
+		return this.module.HEAPU8.subarray(data, data + this.size);
+	}
+
+	close(): void {
+		this.module._tv_picture_close(this.handle);
 	}
 }
 

@@ -1,18 +1,22 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>ten-convert: videos</title>
-<!-- Converts the videos named by ?video=<url>&video=<url>... as the converter does, and
-     reports in the page, the console and window.results. &webcodecs=0 leaves the browser's
-     codecs out (WebAssembly only); &tenvideo=<url of tenvideo.mjs>. -->
+<!-- Converts the videos named by ?video=<url>&video=<url>... as the converter does, tries
+     them in this browser as the page of an app does, and reports in the page, the console and
+     window.results. &webcodecs=0 leaves the browser's codecs out (WebAssembly only), &decoder=0
+     its decoder; &encode=1 encodes also what would be kept; &tenvideo=<url of tenvideo.mjs>. -->
 <script type="importmap">
 { "imports": { "mediabunny": "/node_modules/mediabunny/dist/bundles/mediabunny.mjs" } }
 </script>
 <pre id="log"></pre>
 <script type="module">
-import { convertVideo, openVideo, planVideo } from '/src/video/index.ts';
+import { convertVideo, encoded, openVideo, planVideo } from '/src/video/index.ts';
+import { showsVideo } from '/src/video/shows.ts';
 
 const params = new URLSearchParams(location.search);
 const webCodecs = params.get('webcodecs') !== '0';
+if (params.get('decoder') === '0')
+	delete globalThis.VideoDecoder;
 const tenVideoUrl = params.get('tenvideo') ?? '/tenvideo/tenvideo.mjs';
 let module = null;
 const tenVideo = () => module ??= import(tenVideoUrl).then(m => m.default());
@@ -31,15 +35,17 @@ for (const url of params.getAll('video')) {
 		const blob = await (await fetch(url)).blob();
 		step('planning');
 		const input = openVideo(blob);
-		const plan = await planVideo(input, blob.size);
+		let plan = await planVideo(input, blob.size);
 		input.dispose();
+		if (params.get('encode') === '1')
+			plan = encoded(plan, `${plan.reason}, encoded all the same`);
 		Object.assign(result, { action: plan.action, reason: plan.reason, source: plan.source, width: plan.width, height: plan.height, size: blob.size });
-		if (plan.action === 'remux' || plan.action === 'transcode') {
+		if (plan.action !== 'unsupported') {
 			const started = performance.now();
 			step('converting');
 			let shown = 0;
-			const converted = await convertVideo(blob, plan, { tenVideo, webCodecs, onProgress: fraction => { if (fraction - shown >= 0.2) { shown = fraction; step(`${Math.round(fraction * 100)}%`); } } });
-			step('playing');
+			const converted = await convertVideo(blob, plan, { tenVideo, webCodecs, shows: showsVideo, onProgress: fraction => { if (fraction - shown >= 0.2) { shown = fraction; step(`${Math.round(fraction * 100)}%`); } } });
+			step('trying');
 			result.seconds = (performance.now() - started) / 1000;
 			result.by = converted.by;
 			result.browserFailure = converted.browserFailure;
@@ -53,17 +59,12 @@ for (const url of params.getAll('video')) {
 				result.head = [...bytes.slice(0, 48)].map(b => b.toString(16).padStart(2, '0')).join('');
 			}
 			result.fps = plan.source.duration * plan.source.frameRate / result.seconds;
-			// Plays back? Load it into a video element and read its size and duration.
-			const video = document.createElement('video');
-			video.muted = true;
-			// &flatten=1: play a copy in one piece rather than the Blob of parts.
-			const played = params.get('flatten') === '1' ? new Blob([await converted.blob.arrayBuffer()], { type: 'video/mp4' }) : converted.blob;
-			video.src = URL.createObjectURL(played);
-			await Promise.race([
-				new Promise((resolve, reject) => { video.onloadedmetadata = resolve; video.onerror = () => reject(new Error(`the browser can't play the result: ${video.error?.message}`)); }),
-				new Promise((_, reject) => setTimeout(() => reject(new Error(`no metadata after 30 s (readyState ${video.readyState}, networkState ${video.networkState})`)), 30000)),
-			]);
-			result.played = `${video.videoWidth}x${video.videoHeight} ${video.duration.toFixed(2)} s`;
+			const made = openVideo(converted.blob);
+			const track = await made.getPrimaryVideoTrack();
+			const began = performance.now();
+			result.shown = `${track.displayWidth}x${track.displayHeight} ${(await made.computeDuration()).toFixed(2)} s: ${await showsVideo(converted.blob, track.displayWidth, track.displayHeight)}`;
+			result.tried = (performance.now() - began) / 1000;
+			made.dispose();
 		}
 	} catch (error) {
 		result.error = String(error);
