@@ -42,7 +42,7 @@ export const CHANGES: Change[] = [
 	},
 	{
 		version: '1.6.0',
-		what: 'A light the author took out of the shaders of a TombEngine before 1.10 stays out.',
+		what: 'More of what an author changed in the shaders of a TombEngine before 1.10 is kept.',
 		concerns: game => game.shaders && game.levels.every(level => compareVersions(level, '1.10') < 0),
 	},
 ];
