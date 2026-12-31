@@ -9,7 +9,8 @@ It takes a game's archive as its author published it and gives the files the web
 - **Levels** of older versions are brought to the layout of 2.0, and look and play as they did.
 - **Scripts** get the names and settings TombEngine changed since.
 - **Shaders** an author edited are carried over to the web build's shaders.
-- **Videos** become H.264 in MP4, at most 1280x720, which every browser plays.
+- **Videos** stay as their author sent them where the browser plays them, up to 1080p. The
+  others become H.264 in MP4, at most 1280x720, which every browser plays.
 - What only Windows uses is left out. Everything else stays as it is, the author's readme and
   other documents included, which the page can show to the player (`game.documents`).
 
@@ -37,7 +38,7 @@ In a page, best in a worker:
 ```ts
 import { convertGame } from './ten-convert/src/game.ts';
 
-const game = await convertGame(files, { shaderPack, shaderCompiler, tenVideo });
+const game = await convertGame(files, { shaderPack, shaderCompiler, tenVideo, showsVideo });
 for (const file of game.files)
     await store(file.path, await file.read());
 ```
@@ -49,6 +50,10 @@ read, and converted, only when it is asked for. The three functions load the par
 do not need: the shader history (`data/`), the shader compiler and the video converter
 (`wasm/`). `test/convert-game.ts` shows how. A game that cannot be played throws
 `UnplayableGameError`, with the reason.
+
+`showsVideo` tries a video in the browser, so that one it does not show is converted
+(`src/video/shows.ts`). A worker has no `<video>`: there it asks the page, which has the
+answer. Left out, every browser is taken to show H.264 and none HEVC.
 
 The `version` in `package.json` is raised with each change to what the converter makes, and
 `src/changes.ts` says which games gain from it. An app that keeps `version` and `game.traits`
@@ -89,7 +94,7 @@ All but the first test run on games and levels of your own, as none are kept her
 | `node test/port-shaders.ts <games' shader folders> <the engine's> <out>` | Carries edited shaders over and reports each edit |
 | `node test/compile-shaders.ts wasm/tenshaderc.mjs <folder> <out>` | Compiles a folder of shaders |
 | `node test/build-shaders.ts wasm/tenshaderc.mjs <games' shader folders> <out>` | Both, and checks the result against the engine's shaders |
-| `node test/browser/serve.ts 5193 /=. /tenvideo=wasm` | Serves `test/browser/convert-video.html?video=<url>`, which converts a video with the browser's own codecs |
+| `node test/browser/serve.ts 5193 /=. /tenvideo=wasm` | Serves `test/browser/convert-video.html?video=<url>`, which converts a video as a page does and tries it in the browser |
 
 ## Building the compiled parts
 

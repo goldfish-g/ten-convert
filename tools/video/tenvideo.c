@@ -119,6 +119,85 @@ API double tv_frame_timestamp(Decoder* decoder)
     return (timestamp == AV_NOPTS_VALUE) ? NAN : (double)timestamp;
 }
 
+// ---- Scaler ----
+
+// Brings decoded frames to one size as 4:2:0 pictures of 8 bits in the limited range players
+// expect, whatever the source has.
+typedef struct
+{
+    struct SwsContext* context;
+    int                fullRange;
+} Scaler;
+
+static int Scale(Scaler* scaler, const AVFrame* frame, int width, int height, uint8_t* const planes[], const int strides[])
+{
+    int fullRange = (frame->color_range == AVCOL_RANGE_JPEG || frame->format == AV_PIX_FMT_YUVJ420P);
+    struct SwsContext* context = sws_getCachedContext(scaler->context, frame->width, frame->height, frame->format,
+        width, height, AV_PIX_FMT_YUV420P, SWS_BICUBIC, NULL, NULL, NULL);
+    if (context == NULL)
+        return -1;
+
+    if (context != scaler->context || fullRange != scaler->fullRange)
+    {
+        const int* coefficients = sws_getCoefficients(SWS_CS_DEFAULT);
+        sws_setColorspaceDetails(context, coefficients, fullRange, coefficients, 0, 0, 1 << 16, 1 << 16);
+        scaler->context = context;
+        scaler->fullRange = fullRange;
+    }
+    sws_scale(context, (const uint8_t* const*)frame->data, frame->linesize, 0, frame->height, planes, strides);
+    return 0;
+}
+
+// ---- Pictures ----
+
+// Scaled pictures for an encoder outside, the browser's: Y, then U, then V, without gaps.
+typedef struct
+{
+    Scaler   scaler;
+    int      width;
+    int      height;
+    uint8_t* data;
+} Picture;
+
+API void tv_picture_close(Picture* picture)
+{
+    if (picture == NULL)
+        return;
+
+    sws_freeContext(picture->scaler.context);
+    free(picture->data);
+    free(picture);
+}
+
+// width and height are even. NULL if it can't.
+API Picture* tv_picture_open(int width, int height)
+{
+    Picture* picture = calloc(1, sizeof(Picture));
+    picture->width = width;
+    picture->height = height;
+    picture->data = malloc((size_t)width * height * 3 / 2);
+    if (picture->data == NULL)
+    {
+        tv_picture_close(picture);
+        return NULL;
+    }
+    return picture;
+}
+
+// Scales the decoder's frame. The picture (width * height * 3 / 2 bytes), which the next one
+// replaces; NULL on an error.
+API const uint8_t* tv_picture_scale(Picture* picture, Decoder* decoder)
+{
+    int chroma = picture->width / 2;
+    uint8_t* u = picture->data + picture->width * picture->height;
+    uint8_t* planes[4] = { picture->data, u, u + chroma * (picture->height / 2), NULL };
+    int strides[4] = { picture->width, chroma, chroma, 0 };
+    if (Scale(&picture->scaler, decoder->frame, picture->width, picture->height, planes, strides) < 0)
+        return NULL;
+
+    return picture->data;
+}
+
 // ---- Encoder ----
 
 typedef struct
@@ -127,8 +206,7 @@ typedef struct
     x264_picture_t     input;
     int                width;
     int                height;
-    struct SwsContext* scaler;
-    int                scalerFullRange;
+    Scaler             scaler;
 
     uint8_t* record; // avcC
     int      recordSize;
@@ -149,7 +227,7 @@ API void tv_encoder_close(Encoder* encoder)
         x264_encoder_close(encoder->x264);
         x264_picture_clean(&encoder->input);
     }
-    sws_freeContext(encoder->scaler);
+    sws_freeContext(encoder->scaler.context);
     free(encoder->record);
     free(encoder->output);
     free(encoder);
@@ -305,23 +383,8 @@ static int Encode(Encoder* encoder, x264_picture_t* input)
 // picture to look ahead; or negative on an error.
 API int tv_encoder_encode(Encoder* encoder, Decoder* decoder)
 {
-    AVFrame* frame = decoder->frame;
-    int fullRange = (frame->color_range == AVCOL_RANGE_JPEG || frame->format == AV_PIX_FMT_YUVJ420P);
-    struct SwsContext* scaler = sws_getCachedContext(encoder->scaler, frame->width, frame->height, frame->format,
-        encoder->width, encoder->height, AV_PIX_FMT_YUV420P, SWS_BICUBIC, NULL, NULL, NULL);
-    if (scaler == NULL)
+    if (Scale(&encoder->scaler, decoder->frame, encoder->width, encoder->height, encoder->input.img.plane, encoder->input.img.i_stride) < 0)
         return -1;
-
-    if (scaler != encoder->scaler || fullRange != encoder->scalerFullRange)
-    {
-        // Full-range sources come out in the limited range players expect.
-        const int* coefficients = sws_getCoefficients(SWS_CS_DEFAULT);
-        sws_setColorspaceDetails(scaler, coefficients, fullRange, coefficients, 0, 0, 1 << 16, 1 << 16);
-        encoder->scaler = scaler;
-        encoder->scalerFullRange = fullRange;
-    }
-    sws_scale(scaler, (const uint8_t* const*)frame->data, frame->linesize, 0, frame->height,
-        encoder->input.img.plane, encoder->input.img.i_stride);
 
     encoder->input.i_pts = (int64_t)tv_frame_timestamp(decoder);
     encoder->input.i_type = X264_TYPE_AUTO;

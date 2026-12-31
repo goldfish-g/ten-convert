@@ -12,7 +12,7 @@ import { needsNewerEngine, NEWER_ENGINE } from './newer-engine.ts';
 import { needsOwnEngine, OWN_ENGINE } from './own-engine.ts';
 import { engineOfOldLevels, migratedGameflow, migratedSettings, renamedNames } from './scripts.ts';
 import { buildGameShaders, type FileReport, type ShaderCompiler, type ShaderPack } from './shaders/index.ts';
-import { convertVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
+import { convertVideo, encoded, encodedSize, isShown, keptVideo, openVideo, planVideo, type VideoPlan } from './video/index.ts';
 import type { TenVideoModule } from './video/tenvideo.ts';
 
 // A file of the archive, or of the package made from it.
@@ -28,7 +28,8 @@ export interface GameFile {
 export interface PackageFile extends GameFile {
 	// A video, which the page may stream instead of putting into the engine's files.
 	video: boolean;
-	// A video converted when read: until then, size is an estimate.
+	// A video that isn't in the package as it was in the archive, and what is done with it when it
+	// is read: until then, size is an estimate.
 	converted?: VideoPlan;
 	// A level of this older TombEngine version, migrated to the web engine's when read: until
 	// then, size is an estimate.
@@ -43,6 +44,9 @@ export interface ConvertOptions {
 	// codecs can't (or webCodecs is false).
 	tenVideo(): Promise<TenVideoModule>;
 	webCodecs?: boolean;
+	// Whether the browser shows a video, at this size: showsVideo of video/shows.ts, which runs in
+	// the page. A video it doesn't show is encoded again. Without it H.264 is taken to be shown.
+	showsVideo?(video: Blob, width: number, height: number): Promise<boolean>;
 	onStep?(label: string): void;
 	// Share of a video converted (0..1), as the package file is read.
 	onVideoProgress?(path: string, fraction: number): void;
@@ -139,15 +143,14 @@ function isNamed(named: Set<string>, path: string): boolean {
 
 const versionText = (version: [number, number, number]) => version.join('.');
 
-// The bitrate a converted video is estimated at until it is converted.
-const ESTIMATED_VIDEO_BITRATE = 2_500_000;
-
-// A video as the package holds it: kept, or converted to H.264 in MP4 when read, named .mp4
-// (the web engine finds "X.mkv" as "X.mp4"). Only the container's metadata is read here.
+// A video as the package holds it: as it was sent, or made playable when read, named .mp4 (the
+// web engine finds "X.mkv" as "X.mp4"). Here its container's metadata is read, and the browser
+// tries the ones that stay as they are; one whose container changes is tried once it has.
 async function packageVideo(file: GameFile, paths: Set<string>, options: ConvertOptions):
 	Promise<{ file: PackageFile; converted?: string; unplayable?: string }> {
 	const blob = await file.read();
 	const input = openVideo(blob);
+	const shown = { shows: options.showsVideo };
 	let plan: VideoPlan;
 	try {
 		plan = await planVideo(input, blob.size);
@@ -156,22 +159,31 @@ async function packageVideo(file: GameFile, paths: Set<string>, options: Convert
 	} finally {
 		input.dispose();
 	}
-	if (plan.action === 'keep')
-		return { file: { ...file, video: true } };
 	if (plan.action === 'unsupported')
 		return { file: { ...file, video: true }, unplayable: `${file.path} (${plan.reason})` };
+	if (plan.action === 'keep' || plan.action === 'square') {
+		const kept = await keptVideo(blob, plan);
+		if (kept === null || !await isShown(kept, plan, shown))
+			plan = encoded(plan, plan.unsure ? 'HEVC' : `${plan.reason}, not shown by this browser`);
+	}
+	if (plan.action === 'keep')
+		return { file: { ...file, video: true } };
+	if (plan.action === 'square') {
+		// Set once more when read, as holding on to each video takes room.
+		const read = async () => (await keptVideo(await file.read(), plan))!;
+		return { file: { ...file, video: true, converted: plan, read }, converted: `${file.path} (${plan.reason}, now as stored)` };
+	}
 
 	// Named .mp4, unless the game has a file of that name already.
 	const mp4 = file.path.replace(/\.[^./]+$/, '.mp4');
 	const path = mp4.toLowerCase() !== file.path.toLowerCase() && paths.has(mp4.toLowerCase()) ? file.path : mp4;
-	const size = plan.action === 'remux' ? blob.size
-		: Math.min(blob.size, Math.round(plan.source.duration * ESTIMATED_VIDEO_BITRATE / 8));
-	let result: Promise<Blob> | null = null;
-	const read = () => result ??= (async () => (await convertVideo(await file.read(), plan, {
+	const size = plan.action === 'remux' ? blob.size : encodedSize(plan.source.duration, blob.size);
+	const read = async () => (await convertVideo(await file.read(), plan, {
+		...shown,
 		tenVideo: options.tenVideo,
 		webCodecs: options.webCodecs,
 		onProgress: fraction => options.onVideoProgress?.(path, fraction),
-	})).blob)();
+	})).blob;
 	const change = plan.action === 'remux' ? `${plan.reason}, now MP4` : `${plan.reason}, now H.264 ${plan.width}x${plan.height}`;
 	return { file: { path, size, video: true, converted: plan, read }, converted: `${file.path} (${change})` };
 }
@@ -334,7 +346,7 @@ export async function convertGame(archive: GameFile[], options: ConvertOptions):
 			unplayable.push(video.unplayable);
 	}
 	if (converted.length > 0)
-		notes.push(`Videos made playable in every browser: ${converted.join(', ')}.`);
+		notes.push(`Videos made playable here: ${converted.join(', ')}.`);
 	if (unplayable.length > 0)
 		notes.push(`Videos browsers may not play were kept as they are: ${unplayable.join(', ')}.`);
 

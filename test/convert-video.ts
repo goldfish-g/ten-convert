@@ -53,7 +53,7 @@ for (const { name, read } of videos) {
 	console.log(`${name}: ${source.container} ${source.codec} ${source.width}x${source.height} ` +
 		`${source.frameRate.toFixed(2)} fps ${source.duration.toFixed(1)} s, ${(blob.size / 1e6).toFixed(1)} MB -> ` +
 		`${plan.action} (${plan.reason})${plan.action === 'transcode' ? ` to ${plan.width}x${plan.height}` : ''}`);
-	if (planOnly || (plan.action !== 'remux' && plan.action !== 'transcode'))
+	if (planOnly || plan.action === 'keep' || plan.action === 'unsupported')
 		continue;
 
 	const started = performance.now();

@@ -3,6 +3,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import {
+	BufferTarget, EncodedAudioPacketSource, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, MkvOutputFormat, Output,
+	type InputTrack, type InputVideoTrack,
+} from 'mediabunny';
 import { CHANGES, compareVersions, gainsFrom, type Change, type GameTraits } from '../src/changes.ts';
 import { documentsOf } from '../src/documents.ts';
 import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts';
@@ -12,6 +16,8 @@ import { missingCommand, needsNewerEngine, NEWER_ENGINE } from '../src/newer-eng
 import { hasOnlinePlay, unpackedSize } from '../src/needs.ts';
 import { needsOwnEngine, OWN_ENGINE, unknownLevelField } from '../src/own-engine.ts';
 import { portEdits } from '../src/shaders/port.ts';
+import { convertVideo, encoded, isShown, openVideo, planVideo, sizeFromHead, targetSize, type VideoPlan } from '../src/video/index.ts';
+import { squarePixels, squareSps } from '../src/video/square.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
 const plain: GameTraits = { levels: ['1.7.0'], shaders: false, videos: [], documents: false };
@@ -248,4 +254,110 @@ test('a line an author took out of a shader is taken out of the engine\'s too, h
 		assert.deepEqual(edits.map(({ status }) => status), ['lost']);
 		assert.equal(text, target);
 	}
+});
+
+const fromHex = (hex: string) => Uint8Array.from(Buffer.from(hex, 'hex'));
+const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
+
+test('the H.264 record of a video is made to say square pixels, in as many bytes', () => {
+	const square = (hex: string) => {
+		const sps = fromHex(hex);
+		return squareSps(sps) ? toHex(sps) : null;
+	};
+	// 3:2 and 135:118, as two games' videos say it.
+	assert.equal(square('674d4028eca02802dd87b501010140000003004000000f23c60c6580'), '674d4028eca02802dd80b501010140000003004000000f23c60c6580');
+	assert.equal(square('674d4028eca02802ddff8043803b3501010140000003004000000f23c60c6580'), '674d4028eca02802ddff80808080b501010140000003004000000f23c60c6580');
+	// Square already, one that says nothing, and one cut short.
+	assert.equal(square('674d4028eca02802dd80b501010140000003004000000f23c60c6580'), '674d4028eca02802dd80b501010140000003004000000f23c60c6580');
+	assert.equal(square('674d402a95900780227e5c04400000fa0000753021'), '674d402a95900780227e5c04400000fa0000753021');
+	assert.equal(square('674d4028'), null);
+});
+
+// The boxes of an MP4 around one video track.
+function mp4(sps: string, shape: [number, number], shown: [number, number]): Blob {
+	const u16 = (...values: number[]) => values.flatMap(value => [value >> 8 & 255, value & 255]);
+	const u32 = (...values: number[]) => values.flatMap(value => [value / 2 ** 24 & 255, value >> 16 & 255, value >> 8 & 255, value & 255]);
+	const box = (type: string, ...parts: number[][]): number[] => {
+		const body = parts.flat();
+		return [...u32(body.length + 8), ...Buffer.from(type), ...body];
+	};
+	const zeros = (count: number) => new Array<number>(count).fill(0);
+	const record = [...fromHex(sps)];
+	const entry = box('avc1', zeros(24), u16(1280, 720), zeros(50),
+		box('avcC', [1, 77, 64, 40, 255, 0xe1], u16(record.length), record, [1, 0, 1, 0x68]), box('pasp', u32(...shape)));
+	const track = box('trak', box('tkhd', zeros(76), u32(shown[0] * 65536, shown[1] * 65536)),
+		box('mdia', box('minf', box('stbl', box('stsd', u32(0, 1), entry)))));
+	return new Blob([Uint8Array.from([...box('ftyp', zeros(8)), ...box('mdat', zeros(100)), ...box('moov', box('mvhd', zeros(100)), track), ...box('free', [1, 2, 3])])]);
+}
+
+test('a stretched MP4 is made to be shown as it is stored, and nothing in it moves', async () => {
+	const before = mp4('674d4028eca02802dd87b501010140000003004000000f23c60c6580', [3, 2], [1920, 720]);
+	const after = mp4('674d4028eca02802dd80b501010140000003004000000f23c60c6580', [1, 1], [1280, 720]);
+	assert.equal(toHex(new Uint8Array(await (await squarePixels(before))!.arrayBuffer())), toHex(new Uint8Array(await after.arrayBuffer())));
+	assert.equal(await squarePixels(new Blob(['no video at all'])), null);
+	assert.equal(await squarePixels(new Blob([])), null);
+});
+
+const film = (plan: Partial<VideoPlan>): VideoPlan => ({
+	action: 'keep', reason: '', width: 1920, height: 1080, ...plan,
+	source: { container: 'MP4', codec: 'avc', width: 1920, height: 1080, coded: [1920, 1080], rotation: 0, frameRate: 30, duration: 10, bitrate: 1e6 },
+});
+
+test('a video stays as it was sent where the browser shows it', async () => {
+	const sent = new Blob(['a video']);
+	const asked: [number, number][] = [];
+	const shows = (answer: boolean) => async (_video: Blob, width: number, height: number) => {
+		asked.push([width, height]);
+		return answer;
+	};
+	const tenVideo = async () => {
+		throw new Error('encoding it');
+	};
+	assert.deepEqual(await convertVideo(sent, film({}), { tenVideo, shows: shows(true) }), { blob: sent, by: 'copy' });
+	await assert.rejects(convertVideo(sent, film({}), { tenVideo, shows: shows(false) }), /encoding it/);
+	// It is asked for the size as shown.
+	const upright = film({});
+	upright.source.rotation = 90;
+	assert.equal(await isShown(sent, upright, { shows: shows(true) }), true);
+	assert.deepEqual(asked, [[1920, 1080], [1920, 1080], [1080, 1920]]);
+	// Nobody to ask: what every browser plays is taken to be shown, and HEVC not.
+	assert.equal(await isShown(sent, film({}), {}), true);
+	assert.equal(await isShown(sent, film({ unsure: true }), {}), false);
+});
+
+test('a video encoded again has at most 720p', async () => {
+	assert.deepEqual(targetSize(2050, 1080), [1280, 674]);
+	assert.deepEqual(targetSize(1080, 1920), [720, 1280]);
+	assert.deepEqual(targetSize(853, 480), [854, 480]);
+	const { action, width, height, unsure } = encoded(film({ unsure: true }), 'HEVC');
+	assert.deepEqual([action, width, height, unsure], ['transcode', 1280, 720, undefined]);
+	// What can't be read counts as it was sent.
+	assert.equal(await sizeFromHead(new Blob(['no video at all']), 1234), 1234);
+	// What only resembles a Blob is no reason to fail.
+	assert.equal(await sizeFromHead({ size: 4 } as Blob, 1234), 1234);
+});
+
+test('sound that is nothing but zeros is left out of a video', async () => {
+	const output = new Output({ format: new MkvOutputFormat(), target: new BufferTarget() });
+	const video = new EncodedVideoPacketSource('avc');
+	const audio = new EncodedAudioPacketSource('aac');
+	output.addVideoTrack(video);
+	output.addAudioTrack(audio);
+	await output.start();
+	const description = new Uint8Array([1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 9, 0x67, 0x42, 0, 0x1e, 0xda, 0x05, 0x07, 0xe4, 0x40, 1, 0, 2, 0x68, 0xce]);
+	for (const [index, bytes] of [[1, 2, 3], [4, 5, 6], [0, 0, 0, 0]].entries()) {
+		await video.add(new EncodedPacket(new Uint8Array([0, 0, 0, 2, 0x65, index]), 'key', index / 10, 0.1), index === 0
+			? { decoderConfig: { codec: 'avc1.42001e', codedWidth: 320, codedHeight: 240, description } } : undefined);
+		await audio.add(new EncodedPacket(new Uint8Array(bytes), 'key', index / 10, 0.1), index === 0
+			? { decoderConfig: { codec: 'mp4a.40.2', numberOfChannels: 2, sampleRate: 48000, description: new Uint8Array([0x11, 0x90]) } } : undefined);
+	}
+	await output.finalize();
+	const sent = new Blob([output.target.buffer!]);
+	const plan = await planVideo(openVideo(sent), sent.size);
+	assert.equal(plan.action, 'remux');
+	const { blob, by } = await convertVideo(sent, plan, { tenVideo: () => assert.fail('nothing is decoded') });
+	assert.equal(by, 'copy');
+	const count = async (track: InputTrack | null) => (await Array.fromAsync(new EncodedPacketSink(track as InputVideoTrack).packets())).length;
+	const made = openVideo(blob);
+	assert.deepEqual([await count(await made.getPrimaryVideoTrack()), await count(await made.getPrimaryAudioTrack())], [3, 2]);
 });
