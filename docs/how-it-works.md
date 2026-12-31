@@ -79,8 +79,7 @@ engine does by it so far (`MadeFor` in its `Shaders` and `Renderer`):
 | before 2.0 | a lamp adds at most 1 to a color (2 since), corners of meshes keep colors above 1, a tint also colors the light of the room, ropes, projectiles, glowing meshes, the color of a lamp counts for its shadow, surfaces of water sway by their place on the screen |
 | 1.7 to 1.11.1 | statics receive shadows |
 | before 1.11 | the yellow light and the grain of items in the menus |
-| before 1.10.1 | faces without a direction (normals, tangents or binormals Tomb Editor wrote as not a number, or nothing, a few in most levels) get no light but the room's; since then they are lit as if they faced the camera. Before 1.3, only the normals count for objects |
-| before 1.10 | shine of at most 1, that of spot lights with the cone of 1.5 |
+| before 1.10 | shine of at most 1, that of spot lights with the cone of 1.5; in the level, faces without a direction (normals, tangents or binormals Tomb Editor wrote as not a number, or nothing, a few in most levels) get no light but the room's (before 1.3, only the normals count for objects). Since then those that have a normal are lit like the others, and so are items in the menus of every version |
 | before 1.9.2 | the light of a room gives objects at most 1, a shadow lamp takes no more than that |
 | before 1.8 | smoke and other sprites in fog bulbs |
 | before 1.7.1 | round shadows, darker |
