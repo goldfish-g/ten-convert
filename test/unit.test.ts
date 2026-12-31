@@ -11,6 +11,7 @@ import { findJumps, type PlayedAnimation } from '../src/level/jumps.ts';
 import { missingCommand, needsNewerEngine, NEWER_ENGINE } from '../src/newer-engine.ts';
 import { hasOnlinePlay, unpackedSize } from '../src/needs.ts';
 import { needsOwnEngine, OWN_ENGINE, unknownLevelField } from '../src/own-engine.ts';
+import { portEdits } from '../src/shaders/port.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
 const plain: GameTraits = { levels: ['1.7.0'], shaders: false, videos: [], documents: false };
@@ -219,4 +220,32 @@ test('a thing\'s animation jumps back where it takes back in one step the way it
 	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.7.1'] }), true);
 	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.7.2', '2.0.2'] }), false);
 	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.11.1', '1.6.8'] }), false);
+});
+
+test('a line an author took out of a shader is taken out of the engine\'s too, however it is written there', () => {
+	const shader = (light: string, ...lines: string[]) => `float4 PS(Input input) : SV_TARGET\n{\n\tl.Color = ${light};\n\t${lines.join('\n\t')}\n\treturn output;\n}\n`;
+	const sun = 'output.xyz += DoDirectionalLight(input.WorldPosition, input.Normal, l);';
+	const shine = 'output.xyz += DoSpecularSun(input.Normal, l, input.Sheen);';
+	const newSun = 'float3 lighting = DoDirectionalLight(pos, normal, l);';
+	const newShine = 'lighting += DoSpecularSun(normal, l, input.Sheen, specular, roughness);';
+	const add = 'output.xyz += lighting * output.a;';
+	const yellow = 'float3(1.0f, 1.0f, 0.5f)';
+	const white = 'float3(1.0f, 1.0f, 1.0f)';
+
+	const ported = portEdits(shader(yellow, sun, shine), shader(white, sun), shader(yellow, newSun, newShine, add));
+	assert.deepEqual(ported.edits.map(({ status }) => status), ['applied', 'applied']);
+	assert.equal(ported.text.replace(/\s+/g, ' '), shader(white, newSun, add).replace(/\s+/g, ' '));
+
+	// Which of two is meant can't be told, a value the engine's file makes there is needed below, and an edit
+	// that puts something else in its place isn't one that only takes out.
+	const engine = (...lines: string[]) => shader(yellow, newSun, ...lines, add);
+	for (const [author, target] of [
+		[shader(yellow, sun), engine(newShine, newShine)],
+		[shader(yellow, sun), engine('float3 shine = DoSpecularSun(normal, l, input.Sheen, specular, roughness);')],
+		[shader(yellow, sun, 'output.xyz *= 2.0f;'), engine(newShine)],
+	]) {
+		const { text, edits } = portEdits(shader(yellow, sun, shine), author, target);
+		assert.deepEqual(edits.map(({ status }) => status), ['lost']);
+		assert.equal(text, target);
+	}
 });

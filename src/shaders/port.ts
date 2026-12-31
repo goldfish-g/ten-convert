@@ -12,6 +12,8 @@
 //   three-way merge would, but token by token, so code reformatted or moved around an
 //   edit doesn't stop it;
 // - else where the edited tokens, with a few around them, occur once in the engine's file;
+// - a line the builder took out that adds what a function gives (a shine, a noise) is taken out
+//   where the engine's file does the same with that function, however it is written there;
 // - an edit the engine's file already has (the builder took it from a later version) is
 //   left as it is;
 // - an edit whose code TombEngine has rewritten since can't be made faithfully: the
@@ -120,6 +122,87 @@ function locate(hunk: Hunk, baseKeys: string[], baseToTarget: Int32Array, target
 	return null;
 }
 
+// A statement that changes a value by what a function gives, and nothing else, as in
+// "output.xyz += DoSpecularSun(normal, l, sheen);". Without it a shader is still whole: the
+// value was there before.
+interface Contribution {
+	start: number;
+	end: number;
+	// The operator and the function, which say what it does. The names of the value and of what
+	// the function is given change from version to version.
+	key: string;
+}
+
+const COMPOUND_ASSIGNMENTS = new Set(['+=', '-=', '*=', '/=']);
+
+// The contribution that starts at a token, if one does.
+function contributionAt(keys: string[], start: number): Contribution | null {
+	if (start > 0 && ![';', '{', '}'].includes(keys[start - 1]))
+		return null;
+
+	let i = start;
+	while (i < keys.length && (keys[i] === '.' || /^[A-Za-z_]\w*$/.test(keys[i])))
+		i++;
+	if (i === start || !COMPOUND_ASSIGNMENTS.has(keys[i]) || !/^[A-Za-z_]\w*$/.test(keys[i + 1] ?? '') || keys[i + 2] !== '(')
+		return null;
+
+	const key = keys[i] + keys[i + 1];
+	let depth = 0;
+	for (i += 2; i < keys.length; i++) {
+		if (keys[i] === '(')
+			depth++;
+		else if (keys[i] === ')' && --depth === 0)
+			break;
+	}
+	return (keys[i + 1] === ';') ? { start, end: i + 2, key } : null;
+}
+
+function contributions(keys: string[], start = 0, end = keys.length): Contribution[] {
+	const result: Contribution[] = [];
+	for (let i = start; i < end; i++) {
+		const found = contributionAt(keys, i);
+		if (found !== null && found.end <= end)
+			result.push(found);
+	}
+	return result;
+}
+
+// The contributions a hunk takes out of the base, or null when it does anything else.
+//
+// Where a line taken out is like the one before it, what is missing can be told apart in more
+// than one way: "x += A(l); x += B(l);" and "x += A(l);" differ by the second line as well as by
+// "); x += B(l". So the hunk is moved along as far as the tokens it leaves behind are the same.
+function removedContributions({ aStart, aEnd, bStart, bEnd }: Hunk, baseKeys: string[]): Contribution[] | null {
+	if (bStart !== bEnd)
+		return null;
+
+	let start = aStart;
+	while (start > 0 && baseKeys[start - 1] === baseKeys[start - 1 + aEnd - aStart])
+		start--;
+	for (let end = start + aEnd - aStart; ; start++, end++) {
+		const removed = contributions(baseKeys, start, end);
+		if (removed.length > 0 && removed.reduce((sum, statement) => sum + statement.end - statement.start, 0) === end - start)
+			return removed;
+		if (end >= baseKeys.length || baseKeys[start] !== baseKeys[end])
+			return null;
+	}
+}
+
+// The target's statements that do what those do in the base, or null when it can't be told which
+// they are.
+function locateRemoved(removed: Contribution[], baseKeys: string[], targetKeys: string[]): [number, number][] | null {
+	const inBase = contributions(baseKeys);
+	const inTarget = contributions(targetKeys);
+	const places: [number, number][] = [];
+	for (const { key } of removed) {
+		const found = inTarget.filter(other => other.key === key);
+		if (found.length !== 1 || inBase.filter(other => other.key === key).length !== 1)
+			return null;
+		places.push([found[0].start, found[0].end]);
+	}
+	return places;
+}
+
 // Makes the edits that turn base into author again in target.
 export function portEdits(base: string, author: string, target: string): PortedText {
 	const baseTokens = tokenize(base);
@@ -157,6 +240,19 @@ export function portEdits(base: string, author: string, target: string): PortedT
 				replacements.push({ start, end, hunk });
 			}
 			continue;
+		}
+
+		// Rewritten since: a line that was taken out can still be told by what it does.
+		const removed = removedContributions(hunk, baseKeys);
+		if (removed !== null) {
+			edit.before = spanText(base, baseTokens, removed[0].start, removed[removed.length - 1].end);
+			const places = locateRemoved(removed, baseKeys, targetKeys);
+			if (places !== null && !places.some(([start, end]) => replacements.some(other => start < other.end && other.start < end))) {
+				edit.status = 'applied';
+				for (const [start, end] of places)
+					replacements.push({ start, end, hunk });
+				continue;
+			}
 		}
 
 		// Not where the stock code was: maybe the engine's file has the edit already.
