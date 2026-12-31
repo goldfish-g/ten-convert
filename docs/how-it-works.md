@@ -154,6 +154,10 @@ compiled for it. `src/shaders/port.ts` ports them instead:
   the edits are made again in the engine's version of the file, token by token: where
   the edited tokens and their neighbours are unchanged there, else where they occur
   once with a few tokens around them;
+- a line the builder took out that adds what a function gives to a color (`output.xyz +=
+  DoSpecularSun(...)`, the shine of items in the menus) is taken out where the engine's file
+  does the same with that function, whatever it calls the color and gives the function. 1.10
+  wrote most of these lines anew for its materials;
 - an edit the engine's file already has is left as it is; an edit whose code
   TombEngine has rewritten since is reported as lost, and the engine's code stays;
 - files of no shader TombEngine has (stray copies, other tools' shaders) are unused.
