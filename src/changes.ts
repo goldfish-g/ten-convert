@@ -50,6 +50,11 @@ export const CHANGES: Change[] = [
 		what: 'Games made before TombEngine 1.8.1 that bring shaders of their own show the glare of the sun and of flares as their version did.',
 		concerns: game => game.shaders && game.levels.every(level => compareVersions(level, '1.8.1') < 0),
 	},
+	{
+		version: '1.8.0',
+		what: 'Games that bring shaders of their own no longer have ground that is too dark on phones and tablets.',
+		concerns: game => game.shaders,
+	},
 ];
 
 // Below 0 when version a is older than b.
