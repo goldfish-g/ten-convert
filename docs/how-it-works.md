@@ -90,7 +90,7 @@ Two things also work as they did:
 
 | Made for | Works as in that version |
 | --- | --- |
-| before 2.0 | teeth spikes with the number 1: they stand out at once when they are set off, without a sound and without hurting Lara if she stands there |
+| before 2.0 | teeth spikes: with the number 1 they stand out at once, without a sound and without hurting Lara if she stands there; switched off and on again, all of them come without a sound and kill her at once |
 | before 1.9 | pulleys: 1.9 rewrote them together with their animations, and with those of an older level Lara would hold on for ever |
 
 The shaders the game came with tell the version (`level/made-for.ts`), not the level: in the
