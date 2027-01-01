@@ -308,8 +308,19 @@ function migrateZones(r: ByteReader, w: ByteWriter, boxCount: number, overlapCou
 	}
 }
 
+// The floor data of a second block: its triggers, as 16-bit words.
+export function readFloorData(data: Uint8Array): Int16Array {
+	const r = new ByteReader(data);
+	skipRooms(r);
+	const words = new Int16Array(r.count(CUBE_COUNT_MAX));
+	for (let i = 0; i < words.length; i++)
+		words[i] = r.int16();
+	return words;
+}
+
 // The second block: rooms, objects, sprites, boxes, mirrors, animated textures, materials.
-export function migrateGeometryBlock(data: Uint8Array, report: MigrationReport): { data: Uint8Array; materials: Material[] } {
+// models names objects whose model is given to another object as well, unless it has one.
+export function migrateGeometryBlock(data: Uint8Array, report: MigrationReport, models = new Map<number, number>()): { data: Uint8Array; materials: Material[] } {
 	const r = new ByteReader(data);
 	const w = new ByteWriter(Math.ceil(data.length * 1.25));
 	let mark = 0;
@@ -335,14 +346,30 @@ export function migrateGeometryBlock(data: Uint8Array, report: MigrationReport):
 	r.skip(boneCount * 4);
 
 	const modelCount = r.count();
+	copy();
+	const modelCountAt = w.length - 4;
+	const objects = new Set<number>();
+	const copies: { object: number; model: Uint8Array }[] = [];
 	for (let i = 0; i < modelCount; i++) {
-		r.skip(20); // Object, skin, mesh count, first mesh, first bone.
+		const modelAt = w.length;
+		const object = r.int32();
+		r.skip(16); // Skin, mesh count, first mesh, first bone.
 		const animationCount = r.count();
 		copy();
 		for (let j = 0; j < animationCount; j++)
 			migrateAnimation(r, w, report);
 		mark = r.position;
+		objects.add(object);
+		const other = models.get(object);
+		if (other !== undefined)
+			copies.push({ object: other, model: w.result().slice(modelAt + 4) });
 	}
+	const added = copies.filter(copy => !objects.has(copy.object));
+	for (const { object, model } of added) {
+		w.int32(object);
+		w.bytes(model);
+	}
+	w.setInt32(modelCountAt, modelCount + added.length);
 
 	const staticCount = r.count();
 	r.skip(staticCount * 38);

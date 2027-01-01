@@ -76,6 +76,15 @@ again**, or games that would play are refused:
 
     node tools/script-names.ts <TombEngine repository>
 
+A new version can also read a number of a level otherwise than the one before, without saying so:
+pulleys, keyholes, pushable blocks and flames did, and games made earlier could not be finished.
+`node test/object-numbers.ts <TombEngine repository>` shows every place in the engine's source that
+reads a thing's number, every state of its objects and every object's number that is not as in the
+list kept beside it. The unit tests compare them too where that source is at hand. For each
+difference that older levels would feel, either write the number anew
+(`src/level/old-numbers.ts`) or have the engine do as before for levels made before (`MadeFor`).
+Then write the list again with `--write`.
+
 A game older than the web engine whose game flow gives a level a field TombEngine never had
 was made for an engine its author changed, and is refused too (`src/own-engine.ts`).
 
@@ -86,6 +95,8 @@ All but the first test run on games and levels of your own, as none are kept her
 | | |
 |---|---|
 | `node --test test/unit.test.ts` | What needs no game |
+| `node test/object-numbers.ts <TombEngine repository> [<commit>]` | Shows what the engine reads otherwise than the kept list says, or than at a commit |
+| `node test/level-numbers.ts [--object PULLEY] [--below 1.9] <archive.zip ...>` | Lists the things of each level with their numbers |
 | `node test/convert-corpus.ts wasm/tenshaderc.mjs <folder>` | Converts every archive of a folder and reports one line a game |
 | `node test/migrate-corpus.ts <archive.zip ...>` | Brings every older level of the archives to 2.0 |
 | `node test/migrate-level.ts <level.ten> [out.ten]` | Brings one level to 2.0 |
