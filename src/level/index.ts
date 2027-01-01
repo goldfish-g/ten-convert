@@ -6,9 +6,10 @@ import { OLD_LAYOUTS, splitLevel1_5, type LevelBlocks, type OldLayout } from './
 import { migrateGeometryBlock1_8 } from './from-1.8.ts';
 import { migrateGeometryBlock1_9, migrateMediaBlock1_9 } from './from-1.9.ts';
 import { migrateGeometryBlock1_10 } from './from-1.10.ts';
-import { migrateDynamicBlock, migrateGeometryBlock, type MigrationReport } from './from-1.11.ts';
+import { migrateDynamicBlock, migrateGeometryBlock, readFloorData, type MigrationReport } from './from-1.11.ts';
 import { madeFor } from './made-for.ts';
 import { fillNormalMaps } from './normal-maps.ts';
+import { translateNumbers } from './old-numbers.ts';
 
 export { LevelDataError } from './bytes.ts';
 export type { MigrationReport } from './from-1.11.ts';
@@ -76,10 +77,19 @@ function migrateBlocks(geometry: Uint8Array, dynamic: Uint8Array, layout: Layout
 		geometry = migrateGeometryBlock1_9(geometry);
 	if (layout === '1.8' || layout === '1.9' || layout === '1.10')
 		geometry = migrateGeometryBlock1_10(geometry, report, engine < HIGH_FRAMERATE);
-	const migrated = migrateGeometryBlock(geometry, report);
+	const numbers = translateNumbers(dynamic, () => readFloorData(geometry), engine);
+	if (numbers.blocks > 0)
+		report.notes.push(`${numbers.blocks} pushable blocks fall, and can be climbed, as their numbers said before TombEngine 1.2.`);
+	if (numbers.keyHoles > 0)
+		report.notes.push(`${numbers.keyHoles} keyholes take the key from Lara, or leave it, as they did before TombEngine 1.3.`);
+	if (numbers.flames > 0)
+		report.notes.push(`${numbers.flames} flames are as large as they were before TombEngine 1.10.`);
+	if (numbers.walls > 0)
+		report.notes.push(`${numbers.walls} spiky walls stand still, as those without a speed did before TombEngine 2.0.2.`);
+	const migrated = migrateGeometryBlock(geometry, report, numbers.models);
 	// The third block didn't change from 1.8 to 1.11's test builds.
 	const flybys = layout === '1.11' ? '1.11' : '1.10';
-	return { geometry: migrated.data, dynamic: migrateDynamicBlock(dynamic, migrated.materials, report, flybys) };
+	return { geometry: migrated.data, dynamic: migrateDynamicBlock(numbers.dynamic, migrated.materials, report, flybys) };
 }
 
 // A level of 1.5 or earlier: its one block split into 1.6's three, in the layout (old ones

@@ -72,7 +72,7 @@ Versions before 2.0 also lit the same level otherwise, and the web engine does a
 a level says which one it was made for: its number stands in the last place of the migrated
 level's version, as 10 * minor + patch (2.0.2.92 for one of 1.9.2; Tomb Editor writes 0 there).
 Once in the level, it tells the engine all that may still turn out to be different. What the
-engine does by it so far (`MadeFor` in its `Shaders` and `Renderer`):
+engine does by it so far (`MadeFor` in its source):
 
 | Made for | Drawn as that version did |
 | --- | --- |
@@ -85,6 +85,13 @@ engine does by it so far (`MadeFor` in its `Shaders` and `Renderer`):
 | before 1.7.1 | round shadows, darker |
 | before 1.7 | lamps of at most 1, the cone of spot lights, moving lights in rooms, shadows that fade with the distance and fall on rooms alone |
 | before 1.1 | the direction of suns and spot lights on objects |
+
+Two things also work as they did:
+
+| Made for | Works as in that version |
+| --- | --- |
+| before 2.0 | teeth spikes: with the number 1 they stand out at once, without a sound and without hurting Lara if she stands there; switched off and on again, all of them come without a sound and kill her at once |
+| before 1.9 | pulleys: 1.9 rewrote them together with their animations, and with those of an older level Lara would hold on for ever |
 
 The shaders the game came with tell the version (`level/made-for.ts`), not the level: in the
 corpus one game of 1.11.1 has 1.10.0's shaders, and two with levels of 1.10.0 came with 1.10.1.
@@ -110,6 +117,19 @@ It also brought the command that leaves those pictures out where an animation ju
 (DisableInterpolation), which the author of an older level couldn't set. Lara, vehicles, creatures
 and whatever its animation moves along don't get it, as it would hold up their own way too.
 Levels for 1.5 and later stay as they are: there the PC shows the same.
+
+The number a level's author gives a thing (its OCB) came to mean something else for some objects.
+`level/old-numbers.ts` writes those as 2.0.2 reads them, by the TombEngine the level was made for:
+
+| Made for | Thing | What its number said, and what is written |
+| --- | --- | --- |
+| before 1.2 | pushable blocks | whether one falls, and whether Lara can climb it and stand on it. 1.2 gave those she can climb objects of their own: such a block becomes one, with its model |
+| 1.0.9 to 1.2 | keyholes | Lara's animation there, while the trigger said whether she keeps the key. Since 1.3 the number's sign says it, so it gets the sign that goes with its trigger |
+| before 1.10 | flames (FLAME_EMITTER2) | with a 4, a large one, which has been the smallest since; it gets a 5, as large as it was |
+| before 2.0 | spiky walls | without one, a wall that stands still when it is set off, and hurts. 2.0.2 moves it, so it gets the flag of things that are on until they are set off: nothing starts it, and being set off leaves it standing |
+
+Which of them mean something else was found by comparing what the source of each version does with
+them. `test/object-numbers.ts` keeps that comparison, and shows what the next version changes.
 
 A level in the container of 1.10 is read in the layout its version says, else in the others
 that container held: some levels say 1.11 with 1.10's layout, and one was made with a test

@@ -10,14 +10,18 @@ import {
 import { CHANGES, compareVersions, gainsFrom, type Change, type GameTraits } from '../src/changes.ts';
 import { documentsOf } from '../src/documents.ts';
 import { convertGame, UnplayableGameError, type GameFile } from '../src/game.ts';
+import { ByteReader, ByteWriter } from '../src/level/bytes.ts';
+import { migrateGeometryBlock } from '../src/level/from-1.11.ts';
 import { madeFor } from '../src/level/index.ts';
 import { findJumps, type PlayedAnimation } from '../src/level/jumps.ts';
+import { translateNumbers } from '../src/level/old-numbers.ts';
 import { missingCommand, needsNewerEngine, NEWER_ENGINE } from '../src/newer-engine.ts';
 import { hasOnlinePlay, unpackedSize } from '../src/needs.ts';
 import { needsOwnEngine, OWN_ENGINE, unknownLevelField } from '../src/own-engine.ts';
 import { portEdits } from '../src/shaders/port.ts';
 import { convertVideo, encoded, isShown, openVideo, planVideo, sizeFromHead, targetSize, type VideoPlan } from '../src/video/index.ts';
 import { squarePixels, squareSps } from '../src/video/square.ts';
+import { engineAtHand, keptNumbers, numberChanges, numbersOfRepository } from './object-numbers.ts';
 
 const file = (path: string, size = 10): GameFile => ({ path, size, read: async () => new Blob([path]) });
 const plain: GameTraits = { levels: ['1.7.0'], shaders: false, videos: [], documents: false };
@@ -228,6 +232,93 @@ test('a thing\'s animation jumps back where it takes back in one step the way it
 	assert.equal(gainsFrom('1.4.0', { ...plain, levels: ['1.11.1', '1.6.8'] }), false);
 });
 
+test('the numbers of things are written as 2.0.2 reads them, by the TombEngine the level was made for', () => {
+	// A third block with nothing but items, each an object and its number.
+	const block = (items: number[][]) => {
+		const w = new ByteWriter();
+		w.int32(0); // Rooms.
+		w.int32(items.length);
+		for (const [object, number] of items) {
+			w.int16(object);
+			w.bytes(new Uint8Array(2 + 12 + 6 + 16));
+			w.int16(number);
+			w.int16(0);
+			w.string('a name');
+		}
+		return w.result();
+	};
+	const read = (data: Uint8Array) => {
+		const r = new ByteReader(data);
+		r.skip(4);
+		return Array.from({ length: r.int32() }, () => {
+			const object = r.int16();
+			r.skip(2 + 12 + 6 + 16);
+			const number = r.int16();
+			r.skip(2);
+			r.skipString();
+			return [object, number];
+		});
+	};
+	// Three triggers: a switch's with a camera before its last word, a key's, and a pad's that names an item too.
+	const floorData = Int16Array.from([0x0204, 0x3e00, 4, 0x0401, 7, 9 | -0x8000, 0x0304, 0x3e00, 5, 2 | -0x8000, 0x0104, 0x3e00, 6 | -0x8000]);
+	const translate = (engine: number, ...items: number[][]) => {
+		const { dynamic, models } = translateNumbers(block(items), () => floorData, engine);
+		return { items: read(dynamic), models: [...models] };
+	};
+
+	// Blocks before 1.2: solid and four quarters high, the same and it falls, one that falls, one too low to be solid.
+	const blocks = [[393, 0x44], [394, 0x64], [393, 0x60], [395, 0x41], [396, 0]];
+	assert.deepEqual(translate(11, ...blocks), { items: [[435, 0], [436, 1], [393, 1], [395, 0], [396, 0]], models: [[393, 435], [394, 436]] });
+	assert.deepEqual(translate(20, ...blocks), { items: blocks, models: [] });
+
+	// Keyholes of 1.0.9 to 1.2, the fifth named by a switch trigger: there the key stays Lara's.
+	const keyHoles = [[700, 99], [701, 0], [715, -99], [860, 99], [700, 0], [707, 437]];
+	assert.deepEqual(translate(9, ...keyHoles).items, [[700, -99], [701, 0], [715, -99], [860, 99], [700, 131], [707, -437]]);
+	assert.deepEqual(translate(20, [1, 0], [1, 0], [1, 0], [1, 0], [707, 437]).items[4], [707, 437]);
+	assert.deepEqual(translate(8, ...keyHoles).items, keyHoles);
+	assert.deepEqual(translate(30, ...keyHoles).items, keyHoles);
+
+	// Flames before 1.10.
+	assert.deepEqual(translate(92, [360, 4], [360, 3], [360, 123], [359, 4]).items, [[360, 5], [360, 3], [360, 123], [359, 4]]);
+	assert.deepEqual(translate(100, [360, 4]).items, [[360, 4]]);
+
+	// Spiky walls without a speed are off once set off, and not on from the start.
+	const flags = (engine: number, number: number) => {
+		const level = block([[339, number]]);
+		new DataView(level.buffer, level.byteOffset).setUint16(8 + 2 + 2 + 12 + 6 + 16 + 2, 0x3f00, true);
+		const { dynamic } = translateNumbers(level, () => floorData, engine);
+		return new DataView(dynamic.buffer, dynamic.byteOffset).getUint16(8 + 2 + 2 + 12 + 6 + 16 + 2, true);
+	};
+	assert.equal(flags(81, 0), 0x4100);
+	assert.equal(flags(111, 0), 0x4100);
+	assert.equal(flags(81, 12), 0x3f00);
+	assert.equal(flags(200, 0), 0x3f00);
+});
+
+test('the model of an object is given to another object as well', () => {
+	// A second block with nothing but two models without animations.
+	const w = new ByteWriter();
+	w.int32(0); // Rooms.
+	w.int32(0); // Floor data.
+	w.int32(0); // Meshes.
+	w.int32(0); // Bones.
+	w.int32(2);
+	for (const model of [[393, -1, 1, 7, 9, 0], [394, -1, 1, 8, 12, 0]])
+		model.forEach(value => w.int32(value));
+	for (let i = 0; i < 9; i++) // Statics, sprites, their sequences, boxes, overlaps, zone groups, mirrors, animated textures, materials.
+		w.int32(0);
+	const models = (given?: Map<number, number>) => {
+		const report = { notes: [], animations: 0, keyframes: 0, frames: 0 };
+		const r = new ByteReader(migrateGeometryBlock(w.result(), report, given).data);
+		r.skip(16);
+		return Array.from({ length: r.int32() }, () => [r.int32(), r.int32(), r.int32(), r.int32(), r.int32(), r.int32()]);
+	};
+	const two = [[393, -1, 1, 7, 9, 0], [394, -1, 1, 8, 12, 0]];
+	assert.deepEqual(models(), two);
+	assert.deepEqual(models(new Map([[393, 435]])), [...two, [435, -1, 1, 7, 9, 0]]);
+	assert.deepEqual(models(new Map([[393, 394]])), two);
+});
+
 test('a line an author took out of a shader is taken out of the engine\'s too, however it is written there', () => {
 	const shader = (light: string, ...lines: string[]) => `float4 PS(Input input) : SV_TARGET\n{\n\tl.Color = ${light};\n\t${lines.join('\n\t')}\n\treturn output;\n}\n`;
 	const sun = 'output.xyz += DoDirectionalLight(input.WorldPosition, input.Normal, l);';
@@ -360,4 +451,10 @@ test('sound that is nothing but zeros is left out of a video', async () => {
 	const count = async (track: InputTrack | null) => (await Array.fromAsync(new EncodedPacketSink(track as InputVideoTrack).packets())).length;
 	const made = openVideo(blob);
 	assert.deepEqual([await count(await made.getPrimaryVideoTrack()), await count(await made.getPrimaryAudioTrack())], [3, 2]);
+});
+
+const engine = engineAtHand();
+test('the web engine reads the numbers of things as it did when the rules for older levels were written', { skip: engine === null && 'TombEngine\'s source is not at hand (TOMBENGINE says where it is)' }, () => {
+	const changes = numberChanges(keptNumbers(), numbersOfRepository(engine!));
+	assert.equal(changes.join('\n'), '', 'See test/object-numbers.ts for what to do about these.');
 });

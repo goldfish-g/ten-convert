@@ -57,6 +57,13 @@ export const CHANGES: Change[] = [
 	},
 	// Not worth a download by itself: the films of a game converted before play as well, in 720p.
 	{ version: '1.9.0', what: 'Films stay as their author sent them where the browser plays them.', concerns: () => false },
+	{
+		version: '1.10.0',
+		what: 'Lara can climb the blocks of games made before TombEngine 1.2 again, and their keyholes take or leave the key as they did.',
+		// Levels for 1.2 say 1.6.9. A newer game may still have an older title level.
+		// The larger flames of a few games made before 1.10, and a wall of one, are not worth a download.
+		concerns: game => game.levels.every(level => compareVersions(level, '1.6.9') < 0),
+	},
 ];
 
 // Below 0 when version a is older than b.
